@@ -1,0 +1,693 @@
+// ASHLIGHT — game state, main loop, day/night, combat, gathering,
+// crafting placement, win/lose, camera and the DOM HUD.
+// The world itself is drawn by render.js; this file decides what happens.
+import { CONFIG, RECIPE_INFO, ITEM_INFO } from './config.js';
+import { clamp, damp, easeInOutCubic, dist } from './random.js';
+import { generateWorld, nearestNode, inPond, groundAt, clampToIsland } from './world.js';
+import {
+  makePlayer, makeWolf, makeDeer, updatePlayer, updateWolf, updateDeer,
+  spawnParticles, updateParticles, spawnFloatText, updateFloatTexts,
+} from './entities.js';
+import { createInput, consumeEdges } from './input.js';
+import { craft, recipeList, eatItem } from './crafting.js';
+import { Renderer } from './render.js';
+import { SoundBank } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+
+export class Game {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.renderer = new Renderer(canvas);
+    this.input = createInput(canvas);
+    this.sounds = new SoundBank();
+    this.state = 'title'; // title | playing | paused | won | lost
+    this.time = 0;
+    this.frameTimes = [];
+    this.renderTimes = [];
+    this.frameCount = 0;
+    this.reset();
+    this.bindHud();
+    this.lastTs = 0;
+    requestAnimationFrame((ts) => this.loop(ts));
+  }
+
+  reset() {
+    const world = generateWorld(CONFIG.seed);
+    // Patchy darker grass for texture (seeded positions).
+    world.grassPatches = [];
+    const rng = world.rng;
+    for (let i = 0; i < 60; i++) {
+      world.grassPatches.push({
+        x: world.island.cx + (rng() - 0.5) * world.island.rx * 1.7,
+        y: world.island.cy + (rng() - 0.5) * world.island.ry * 1.7,
+        r: 40 + rng() * 90, rot: rng() * Math.PI,
+      });
+    }
+    this.world = world;
+    this.player = makePlayer(world.spawn.x, world.spawn.y);
+    this.player.inventory = this.freshInventory();
+    this.wolves = [];
+    this.deer = [];
+    for (let i = 0; i < CONFIG.counts.deer; i++) {
+      this.deer.push(makeDeer(
+        world.island.cx + (rng() - 0.5) * 900,
+        world.island.cy + (rng() - 0.5) * 700,
+      ));
+    }
+    this.structures = []; // campfires + pyres
+    this.pickups = []; // dropped meat
+    this.particles = [];
+    this.floatTexts = [];
+    this.rainDrops = [];
+    for (let i = 0; i < 110; i++) {
+      this.rainDrops.push({ x: Math.random() * CONFIG.viewWidth, y: Math.random() * CONFIG.viewHeight });
+    }
+    this.cycleTime = 0; // seconds into the current day+night cycle
+    this.day = 1;
+    this.daylight = 1;
+    this.isNight = false;
+    this.raining = false;
+    this.rainTimer = 20 + rng() * 25;
+    this.lightningTimer = 6;
+    this.lightningFlash = 0;
+    this.camera = { x: 0, y: 0 };
+    this.message = '';
+    this.messageTimer = 0;
+    this.hintTimer = 0;
+    this.wolvesSlain = 0;
+    this.mealsCooked = 0;
+    this.pyreLitAt = -1;
+    this.craftOpen = false;
+    this.stats = { gathered: 0, crafted: 0 };
+    this.centerCamera(true);
+    this.updateHud(true);
+  }
+
+  freshInventory() {
+    return { wood: 0, stone: 0, fiber: 0, berry: 0, fish: 0, meat: 0, torch: 0, spear: 0, meal: 0 };
+  }
+
+  // --- HUD wiring ---
+
+  bindHud() {
+    $('start-btn').addEventListener('click', () => this.startGame());
+    $('restart-btn').addEventListener('click', () => this.startGame());
+    $('craft-close').addEventListener('click', () => this.setCraftOpen(false));
+    $('mute-btn').addEventListener('click', () => this.toggleMute());
+    $('craft-btn').addEventListener('click', () => this.setCraftOpen(!this.craftOpen));
+    $('title-screen').addEventListener('click', (e) => {
+      if (e.target.id === 'title-screen') this.startGame();
+    });
+  }
+
+  toggleMute() {
+    this.sounds.setMuted(!this.sounds.muted);
+    $('mute-btn').textContent = this.sounds.muted ? 'Sound: OFF (M)' : 'Sound: ON (M)';
+  }
+
+  startGame() {
+    this.sounds.unlock();
+    this.reset();
+    this.state = 'playing';
+    $('title-screen').classList.add('hidden');
+    $('end-screen').classList.add('hidden');
+    this.showMessage('Day 1 — Gather wood, stone and berries before dark.', 5);
+    this.sounds.dawnChime();
+  }
+
+  setCraftOpen(open) {
+    this.craftOpen = open;
+    $('craft-panel').classList.toggle('hidden', !open);
+    if (open) this.renderCraftPanel();
+  }
+
+  renderCraftPanel() {
+    const list = $('craft-list');
+    const nearFire = this.nearLitFire() !== null;
+    list.innerHTML = '';
+    for (const r of recipeList(this.player.inventory, nearFire)) {
+      const row = document.createElement('div');
+      row.className = 'craft-row' + (r.ok ? '' : ' disabled');
+      const cost = Object.entries(r.cost).map(([k, n]) => `${n} ${ITEM_INFO[k].name}`).join(' + ');
+      row.innerHTML = `<b>${r.name}</b><span>${r.desc}</span><i>${cost}</i>` +
+        `<button ${r.ok ? '' : 'disabled'}>${r.ok ? 'Craft' : r.reason}</button>`;
+      row.querySelector('button').addEventListener('click', () => this.tryCraft(r.id));
+      list.appendChild(row);
+    }
+  }
+
+  tryCraft(id) {
+    const nearFire = this.nearLitFire() !== null;
+    const res = craft(this.player.inventory, id, nearFire);
+    if (!res.ok) {
+      this.sounds.denied();
+      this.showMessage(res.reason, 2);
+      this.renderCraftPanel();
+      return;
+    }
+    this.stats.crafted++;
+    this.sounds.craft();
+    if (res.placed === 'campfire') {
+      const spot = this.freeSpotNearPlayer(70);
+      this.structures.push({ kind: 'campfire', x: spot.x, y: spot.y, lit: false, fuel: 0 });
+      this.showMessage('Campfire built! Press E beside it with wood to light it.', 4);
+      spawnParticles(this.particles, spot.x, spot.y - 10, '#ffb347', 12);
+    } else if (res.placed === 'pyre') {
+      const spot = this.freeSpotNearPlayer(110);
+      this.structures.push({ kind: 'pyre', x: spot.x, y: spot.y, lit: false });
+      this.showMessage('Signal pyre built! Light it with E while holding a torch, at night.', 5);
+      spawnParticles(this.particles, spot.x, spot.y - 10, '#ffb347', 14);
+    } else {
+      if (id === 'meal') this.mealsCooked++;
+      this.showMessage(`${RECIPE_INFO[id].name} crafted.`, 2.5);
+      spawnFloatText(this.floatTexts, this.player.x, this.player.y - 30, `+1 ${RECIPE_INFO[id].name}`, '#ffe9a8');
+    }
+    this.renderCraftPanel();
+    this.updateHud(true);
+  }
+
+  freeSpotNearPlayer(distAhead) {
+    const p = this.player;
+    const spot = clampToIsland(this.world,
+      p.x + Math.cos(p.angle) * distAhead,
+      p.y + Math.sin(p.angle) * distAhead, 30);
+    return { x: spot.x, y: spot.y };
+  }
+
+  nearLitFire() {
+    for (const s of this.structures) {
+      if (s.kind === 'campfire' && s.lit && s.fuel > 0) return s;
+    }
+    return null;
+  }
+
+  nearFireForWarmth() {
+    const p = this.player;
+    for (const s of this.structures) {
+      if (s.kind === 'campfire' && s.lit && s.fuel > 0) {
+        if (dist(p.x, p.y, s.x, s.y) < CONFIG.fireWarmRadius) return true;
+      }
+      if (s.kind === 'pyre' && s.lit && dist(p.x, p.y, s.x, s.y) < 260) return true;
+    }
+    if (p.inventory.torch > 0) return true;
+    return false;
+  }
+
+  showMessage(text, seconds = 3) {
+    this.message = text;
+    this.messageTimer = seconds;
+    $('hud-message').textContent = text;
+    $('hud-message').classList.remove('hidden');
+  }
+
+  // --- main loop ---
+
+  loop(ts) {
+    const dt = Math.min(0.05, (ts - this.lastTs) / 1000 || 0.016);
+    this.lastTs = ts;
+    this.time += dt;
+    this.frameTimes.push(dt * 1000);
+    if (this.frameTimes.length > 120) this.frameTimes.shift();
+    this.frameCount++;
+
+    if (this.state === 'title') {
+      // Attract mode: slow camera drift over the island behind the title.
+      this.cycleTime = (this.cycleTime + dt * 0.2) % (CONFIG.dayLengthSec + CONFIG.nightLengthSec);
+      this.updateDaylight();
+      this.centerCamera(false);
+      this.timeRender(() => this.renderer.render(this.snapshot(), this.time));
+    } else if (this.state === 'playing') {
+      this.timeRender(() => { this.update(dt); this.renderer.render(this.snapshot(), this.time); });
+    } else if (this.state === 'paused') {
+      this.timeRender(() => this.renderer.render(this.snapshot(), this.time));
+    }
+    // won / lost keep the last rendered frame under the end screen.
+
+    // Edge-triggered keys that work in every state.
+    if (this.input.restart && (this.state === 'won' || this.state === 'lost')) this.startGame();
+    if (this.input.muteToggle) this.toggleMute();
+    if (this.input.pauseToggle && this.state === 'playing') {
+      this.state = 'paused';
+      $('pause-banner').classList.remove('hidden');
+    } else if (this.input.pauseToggle && this.state === 'paused') {
+      this.state = 'playing';
+      $('pause-banner').classList.add('hidden');
+    }
+    consumeEdges(this.input);
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  snapshot() {
+    return {
+      world: this.world,
+      player: this.player,
+      wolves: this.wolves,
+      deer: this.deer,
+      structures: this.structures,
+      pickups: this.pickups,
+      particles: this.particles,
+      floatTexts: this.floatTexts,
+      rainDrops: this.rainDrops,
+      camera: this.camera,
+      daylight: this.daylight,
+      raining: this.raining,
+      lightningFlash: this.lightningFlash,
+    };
+  }
+
+  centerCamera(snap) {
+    const p = this.player;
+    const tx = clamp(p.x + p.vx * CONFIG.cameraLead - CONFIG.viewWidth / 2, 0, CONFIG.worldWidth - CONFIG.viewWidth);
+    const ty = clamp(p.y + p.vy * CONFIG.cameraLead - CONFIG.viewHeight / 2, 0, CONFIG.worldHeight - CONFIG.viewHeight);
+    if (snap) { this.camera.x = tx; this.camera.y = ty; }
+    else {
+      this.camera.x = damp(this.camera.x, tx, CONFIG.cameraDamping, 0.016);
+      this.camera.y = damp(this.camera.y, ty, CONFIG.cameraDamping, 0.016);
+    }
+  }
+
+  updateDaylight() {
+    const cycle = CONFIG.dayLengthSec + CONFIG.nightLengthSec;
+    const t = this.cycleTime;
+    const dawn = 6, dusk = 6; // seconds of smooth transition
+    if (t < CONFIG.dayLengthSec - dusk) this.daylight = 1;
+    else if (t < CONFIG.dayLengthSec) {
+      this.daylight = 1 - easeInOutCubic((t - (CONFIG.dayLengthSec - dusk)) / dusk);
+    } else if (t < CONFIG.dayLengthSec + CONFIG.nightLengthSec - dawn) this.daylight = 0;
+    else {
+      this.daylight = easeInOutCubic((t - (cycle - dawn)) / dawn);
+    }
+    this.isNight = this.daylight < 0.5;
+  }
+
+  update(dt) {
+    const p = this.player;
+    const wasNight = this.isNight;
+    this.cycleTime += dt;
+    const cycle = CONFIG.dayLengthSec + CONFIG.nightLengthSec;
+    if (this.cycleTime >= cycle) {
+      this.cycleTime -= cycle;
+      this.day++;
+      this.showMessage(`Day ${this.day} — the nights grow hungrier.`, 4);
+      this.sounds.dawnChime();
+    }
+    this.updateDaylight();
+
+    // Dusk: wolves arrive. Dawn: survivors leave.
+    if (!wasNight && this.isNight) {
+      this.sounds.duskChime();
+      this.spawnNightWolves();
+      this.showMessage(`Night ${this.day} — ash wolves are hunting. Stay near fire!`, 5);
+    }
+    if (wasNight && !this.isNight) {
+      this.wolves = [];
+      if (this.pyreLitAt >= 0) this.winGame();
+    }
+
+    // Weather: rain squalls from day 3, lightning at night.
+    this.rainTimer -= dt;
+    if (this.rainTimer <= 0) {
+      this.raining = this.day >= CONFIG.rainChancePerDayFrom ? !this.raining : false;
+      this.rainTimer = this.raining ? 14 + Math.random() * 14 : 18 + Math.random() * 26;
+    }
+    if (this.raining) {
+      for (const d of this.rainDrops) {
+        d.y += 620 * dt;
+        d.x -= 60 * dt;
+        if (d.y > CONFIG.viewHeight + 20) { d.y = -20; d.x = Math.random() * (CONFIG.viewWidth + 100); }
+        if (d.x < -20) d.x = CONFIG.viewWidth + 10;
+      }
+    }
+    this.lightningFlash = Math.max(0, this.lightningFlash - dt * 2.2);
+    if (this.isNight) {
+      this.lightningTimer -= dt;
+      if (this.lightningTimer <= 0) {
+        this.lightningTimer = CONFIG.lightningEverySecNight + Math.random() * 6;
+        this.lightningFlash = 1;
+        this.sounds.thunder();
+      }
+    }
+
+    // Aim: mouse position converted to world coordinates.
+    const inp = this.input;
+    inp.aimX = this.camera.x + inp.mouseX;
+    inp.aimY = this.camera.y + inp.mouseY;
+
+    const nearFire = this.nearFireForWarmth();
+    updatePlayer(p, inp, this.world, dt, this.isNight, this.raining, nearFire);
+    if (nearFire && this.nearLitFire()) this.sounds.startCrackle();
+    else this.sounds.stopCrackle();
+
+    // Fires burn fuel; rain burns it faster.
+    for (const s of this.structures) {
+      if (s.kind === 'campfire' && s.lit) {
+        s.fuel -= dt * (this.raining ? 1.6 : 1);
+        if (s.fuel <= 0) {
+          s.lit = false;
+          s.fuel = 0;
+          this.showMessage('Your campfire went out! Add wood with E.', 3);
+        }
+      }
+    }
+
+    // Wolves hunt, bite, burn in firelight.
+    const litFires = this.structures.filter((s) => s.kind === 'campfire' && s.lit && s.fuel > 0);
+    for (let i = this.wolves.length - 1; i >= 0; i--) {
+      const w = this.wolves[i];
+      updateWolf(w, p, dt, litFires, this.time);
+      if (dist(w.x, w.y, p.x, p.y) < 30 && w.state === 'lunge' && w.biteCooldown <= 0) {
+        w.biteCooldown = CONFIG.wolfBiteCooldownSec;
+        p.health -= CONFIG.wolfBiteDamage;
+        p.hurtFlash = 0.7;
+        this.renderer.addShake(CONFIG.shakeOnBite);
+        this.sounds.bite();
+        spawnParticles(this.particles, p.x, p.y, '#e5484d', 12);
+        spawnFloatText(this.floatTexts, p.x, p.y - 30, `-${CONFIG.wolfBiteDamage} HP`, '#ff6b6b');
+      }
+      // Standing in firelight burns wolves.
+      if (litFires.some((f) => dist(w.x, w.y, f.x, f.y) < CONFIG.campfireLightRadius * 0.8)) {
+        w.health -= CONFIG.fireDamageToWolvesPerSec * dt;
+      }
+      if (w.health <= 0) {
+        this.wolves.splice(i, 1);
+        this.wolvesSlain++;
+        this.sounds.wolfDie();
+        spawnParticles(this.particles, w.x, w.y, '#8a8f98', 16);
+        this.pickups.push({ x: w.x, y: w.y, kind: 'meat', n: CONFIG.wolfMeatDrop });
+        spawnFloatText(this.floatTexts, w.x, w.y - 24, 'Wolf driven off!', '#ffe9a8');
+        this.showMessage('Wolf driven off — it dropped meat. Cook it at a fire.', 3);
+      }
+    }
+
+    for (const d of this.deer) updateDeer(d, p, this.world, dt);
+    updateParticles(this.particles, dt);
+    updateFloatTexts(this.floatTexts, dt);
+
+    // Pickups: walk over meat to collect it.
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const pk = this.pickups[i];
+      if (dist(p.x, p.y, pk.x, pk.y) < 34) {
+        p.inventory.meat += pk.n;
+        this.stats.gathered += pk.n;
+        spawnFloatText(this.floatTexts, pk.x, pk.y - 20, `+${pk.n} Meat`, '#d88a7a');
+        this.sounds.pickup();
+        this.pickups.splice(i, 1);
+      }
+    }
+
+    this.handleActions(dt);
+    this.centerCamera(false);
+
+    if (this.messageTimer > 0) {
+      this.messageTimer -= dt;
+      if (this.messageTimer <= 0) $('hud-message').classList.add('hidden');
+    }
+    // Early hint: nudge a fresh player toward the first campfire.
+    if (this.day === 1 && !this.isNight && this.structures.length === 0 && this.cycleTime > 40) {
+      this.showMessage('Night is coming — press C and build a Campfire (5 wood + 3 stone).', 4);
+      this.hintTimer = 12;
+    }
+
+    if (p.health <= 0) this.loseGame();
+    this.updateHud(false);
+  }
+
+  handleActions(dt) {
+    const p = this.player;
+    const inp = this.input;
+
+    if (inp.craftToggle) this.setCraftOpen(!this.craftOpen);
+
+    if (inp.eatSlot > 0) {
+      const gained = eatItem(p.inventory, inp.eatSlot);
+      if (gained > 0) {
+        p.hunger = clamp(p.hunger + gained, 0, CONFIG.playerMaxHunger);
+        this.sounds.eat();
+        spawnFloatText(this.floatTexts, p.x, p.y - 30, `+${gained} hunger`, '#a8e6a1');
+        spawnParticles(this.particles, p.x, p.y - 10, '#a8e6a1', 6, 60);
+      } else {
+        this.sounds.denied();
+      }
+      this.updateHud(true);
+    }
+
+    if (inp.interact) this.interact();
+    if (inp.attack && p.attackCooldown <= 0) this.swing();
+  }
+
+  interact() {
+    const p = this.player;
+    if (p.gatherCooldown > 0) return;
+
+    // 1) Structures first: pyre, then campfire.
+    for (const s of this.structures) {
+      if (dist(p.x, p.y, s.x, s.y) > 84) continue;
+      if (s.kind === 'pyre' && !s.lit) {
+        if (p.inventory.torch <= 0) {
+          this.showMessage('You need a torch to light the pyre. Craft one (2 wood + 1 fiber).', 4);
+          this.sounds.denied();
+          return;
+        }
+        s.lit = true;
+        this.pyreLitAt = this.day;
+        this.sounds.fireIgnite();
+        spawnParticles(this.particles, s.x, s.y - 20, '#ffb347', 22, 180);
+        this.showMessage('The pyre is lit! Survive until dawn and the skiff will find you.', 5);
+        return;
+      }
+      if (s.kind === 'campfire') {
+        if (p.inventory.wood <= 0) {
+          this.showMessage('No wood. Chop a pine first.', 3);
+          this.sounds.denied();
+          return;
+        }
+        p.inventory.wood--;
+        s.fuel += CONFIG.campfireFuelPerWoodSec;
+        if (!s.lit) {
+          s.lit = true;
+          this.sounds.fireIgnite();
+          this.showMessage('Campfire lit — warmth and safety.', 3);
+        } else {
+          this.showMessage('Added wood to the fire.', 2);
+        }
+        spawnParticles(this.particles, s.x, s.y - 10, '#ffb347', 8);
+        p.gatherCooldown = CONFIG.gatherCooldownSec;
+        this.updateHud(true);
+        return;
+      }
+    }
+
+    // 2) Fishing at the pond edge.
+    if (inPond(this.world, p.x, p.y) || dist(p.x, p.y, this.world.pond.x, this.world.pond.y) < this.world.pond.r + 40) {
+      p.inventory.fish += CONFIG.fishYield;
+      this.stats.gathered++;
+      p.gatherCooldown = CONFIG.gatherCooldownSec;
+      this.sounds.pickup();
+      spawnFloatText(this.floatTexts, p.x, p.y - 30, `+${CONFIG.fishYield} Fish`, '#7fb8d8');
+      spawnParticles(this.particles, p.x, p.y, '#7fb8d8', 8, 80);
+      this.updateHud(true);
+      return;
+    }
+
+    // 3) Gather the nearest node: berry bush / fiber first, then chop.
+    const node = nearestNode(this.world, p.x, p.y, CONFIG.gatherRange);
+    if (node) {
+      this.hitNode(node);
+      p.gatherCooldown = CONFIG.gatherCooldownSec;
+      return;
+    }
+    this.showMessage('Nothing to gather here. Move closer to a tree, rock or bush.', 2.5);
+  }
+
+  swing() {
+    const p = this.player;
+    p.attackCooldown = CONFIG.attackCooldownSec;
+    p.swingAnim = 1;
+    this.sounds.swing();
+    const hasSpear = p.inventory.spear > 0;
+    const dmg = hasSpear ? CONFIG.spearDamage : CONFIG.axeDamage;
+    // The swing goes where the player aimed, right now — the click must
+    // read instantly, not wait for the facing to catch up over frames.
+    const aimAngle = Math.atan2(this.input.aimY - p.y, this.input.aimX - p.x);
+    p.angle = aimAngle;
+
+    // Wolves first: nearest wolf inside range and the aim arc.
+    let bestWolf = null;
+    let bestD = CONFIG.attackRange;
+    for (const w of this.wolves) {
+      const d = dist(p.x, p.y, w.x, w.y);
+      if (d > bestD) continue;
+      const a = Math.atan2(w.y - p.y, w.x - p.x);
+      let diff = Math.abs(a - aimAngle);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      if (diff < CONFIG.attackArcRadians) { bestWolf = w; bestD = d; }
+    }
+    if (bestWolf) {
+      bestWolf.health -= dmg;
+      bestWolf.hurtFlash = 0.4;
+      this.renderer.addShake(CONFIG.shakeOnChop);
+      this.sounds.hit();
+      spawnParticles(this.particles, bestWolf.x, bestWolf.y, '#ffb347', CONFIG.hitParticleCount);
+      spawnFloatText(this.floatTexts, bestWolf.x, bestWolf.y - 26, `-${dmg}`, '#ffd166');
+      // Knock the wolf back along the swing.
+      bestWolf.x += Math.cos(p.angle) * 26;
+      bestWolf.y += Math.sin(p.angle) * 26;
+      return;
+    }
+
+    // Otherwise chop the nearest node in range.
+    const node = nearestNode(this.world, p.x, p.y, CONFIG.chopRange);
+    if (node) {
+      this.hitNode(node);
+      return;
+    }
+    // A whiff still shows the swing.
+    spawnParticles(this.particles, p.x + Math.cos(p.angle) * 40, p.y + Math.sin(p.angle) * 40, 'rgba(255,255,255,0.5)', 3, 50);
+  }
+
+  hitNode(node) {
+    const p = this.player;
+    node.hp -= 1;
+    this.renderer.addShake(CONFIG.shakeOnChop);
+    this.sounds.chop();
+    spawnParticles(this.particles, node.x, node.y - 10, '#d8cdb8', 8, 90);
+    if (node.hp > 0) return;
+    // Node exhausted: pay out its yield.
+    if (node.kind === 'tree') {
+      p.inventory.wood += CONFIG.treeWoodYield;
+      this.stats.gathered += CONFIG.treeWoodYield;
+      spawnFloatText(this.floatTexts, node.x, node.y - 30, `+${CONFIG.treeWoodYield} Wood`, '#e8b06a');
+    } else if (node.kind === 'rock') {
+      p.inventory.stone += CONFIG.rockStoneYield;
+      this.stats.gathered += CONFIG.rockStoneYield;
+      spawnFloatText(this.floatTexts, node.x, node.y - 30, `+${CONFIG.rockStoneYield} Stone`, '#c8ccd2');
+    } else if (node.kind === 'bush') {
+      const n = node.berries;
+      p.inventory.berry += n;
+      this.stats.gathered += n;
+      spawnFloatText(this.floatTexts, node.x, node.y - 30, `+${n} Berry`, '#ff8a94');
+      node.berries = 0;
+    } else if (node.kind === 'fiber') {
+      p.inventory.fiber += CONFIG.fiberYield;
+      this.stats.gathered += CONFIG.fiberYield;
+      spawnFloatText(this.floatTexts, node.x, node.y - 30, `+${CONFIG.fiberYield} Fiber`, '#d8e69a');
+    }
+    this.sounds.pickup();
+    this.updateHud(true);
+  }
+
+  spawnNightWolves() {
+    const count = CONFIG.wolvesPerNight[Math.min(this.day, CONFIG.wolvesPerNight.length - 1)];
+    const p = this.player;
+    for (let i = 0; i < count; i++) {
+      // Spawn at the island edge, off-screen, from a random direction —
+      // clamped onto the island, never in the sea.
+      const a = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.8;
+      const spot = clampToIsland(this.world,
+        p.x + Math.cos(a) * 620, p.y + Math.sin(a) * 620, 30);
+      this.wolves.push(makeWolf(spot.x, spot.y, this.day));
+    }
+    if (count > 0) this.sounds.growl();
+  }
+
+  winGame() {
+    this.state = 'won';
+    this.sounds.winFanfare();
+    this.sounds.stopCrackle();
+    $('end-title').textContent = 'RESCUED AT DAWN';
+    $('end-stats').textContent =
+      `You survived ${this.day} day${this.day > 1 ? 's' : ''} on the Ember Isle — ` +
+      `${this.stats.gathered} resources gathered, ${this.stats.crafted} things crafted, ` +
+      `${this.wolvesSlain} wolves driven off, ${this.mealsCooked} meals cooked. The skiff saw your pyre.`;
+    $('end-screen').classList.remove('hidden');
+  }
+
+  loseGame() {
+    this.state = 'lost';
+    this.sounds.loseDrone();
+    this.sounds.stopCrackle();
+    $('end-title').textContent = 'THE ISLE CLAIMS YOU';
+    $('end-stats').textContent =
+      `You lasted ${this.day} day${this.day > 1 ? 's' : ''} — ${this.stats.gathered} resources gathered, ` +
+      `${this.wolvesSlain} wolves driven off. Press R to try again.`;
+    $('end-screen').classList.remove('hidden');
+  }
+
+  // --- HUD ---
+
+  clockText() {
+    // 06:00 at cycle start; a full cycle is 24h of island time.
+    const cycle = CONFIG.dayLengthSec + CONFIG.nightLengthSec;
+    const hours = (6 + (this.cycleTime / cycle) * 24) % 24;
+    const hh = Math.floor(hours);
+    const mm = Math.floor((hours - hh) * 60);
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+
+  updateHud(force) {
+    const p = this.player;
+    const setBar = (id, v, max) => {
+      const el = $(id);
+      const pct = Math.round((v / max) * 100);
+      if (el.style.width !== `${pct}%`) el.style.width = `${pct}%`;
+      el.parentElement.title = `${pct}%`;
+    };
+    setBar('hud-health-fill', p.health, CONFIG.playerMaxHealth);
+    setBar('hud-hunger-fill', p.hunger, CONFIG.playerMaxHunger);
+    setBar('hud-warmth-fill', p.warmth, CONFIG.playerMaxWarmth);
+    $('hud-health-num').textContent = Math.ceil(p.health);
+    $('hud-hunger-num').textContent = Math.ceil(p.hunger);
+    $('hud-warmth-num').textContent = Math.ceil(p.warmth);
+    $('hud-day').textContent = `Day ${this.day} / ${CONFIG.daysToWin}`;
+    $('hud-clock').textContent = this.clockText() + (this.isNight ? '  Night' : '  Day');
+    $('hud-clock').className = this.isNight ? 'night' : 'day';
+
+    const pyre = this.structures.find((s) => s.kind === 'pyre');
+    const fire = this.structures.find((s) => s.kind === 'campfire');
+    let obj = 'Gather wood + stone, then press C to build a Campfire.';
+    if (pyre && pyre.lit) obj = 'Pyre lit! Survive until dawn — rescue is coming.';
+    else if (pyre) obj = 'Pyre built — light it with E (needs a torch) at night.';
+    else if (fire && fire.lit) obj = 'Fire lit. Build the Signal Pyre (10 wood + 5 stone) to win.';
+    else if (fire) obj = 'Campfire built — press E beside it with wood to light it.';
+    else if (this.day >= CONFIG.daysToWin) obj = 'Final night — light the pyre or fall trying.';
+    $('hud-objective').textContent = 'Goal: ' + obj;
+
+    // Inventory bar: one chip per item with a count.
+    const bar = $('inventory-bar');
+    let html = '';
+    for (const [key, info] of Object.entries(ITEM_INFO)) {
+      const n = p.inventory[key] || 0;
+      html += `<div class="inv-chip${n > 0 ? '' : ' empty'}" title="${info.name}"><span class="inv-dot" style="background:${info.color}"></span>${info.name} <b>${n}</b></div>`;
+    }
+    if (bar.dataset.html !== html) {
+      bar.innerHTML = html;
+      bar.dataset.html = html;
+    }
+    // Sun/moon dial.
+    const dial = $('hud-dial');
+    const cycle = CONFIG.dayLengthSec + CONFIG.nightLengthSec;
+    const frac = this.cycleTime / cycle;
+    dial.style.setProperty('--dial-rot', `${frac * 360}deg`);
+    dial.textContent = this.isNight ? '☾' : '☀';
+  }
+
+  // Perf + test hooks (read by the Playwright self-check).
+  // renderMs is the measured cost of update+draw per frame — the honest
+  // number for the 16.67 ms budget (frame dt also includes idle time
+  // when the browser throttles rAF below 60 Hz).
+  timeRender(fn) {
+    const t0 = performance.now();
+    fn();
+    this.renderTimes.push(performance.now() - t0);
+    if (this.renderTimes.length > 120) this.renderTimes.shift();
+  }
+
+  perfStats() {
+    if (this.frameTimes.length === 0) return { avgMs: 0, maxMs: 0, frames: this.frameCount };
+    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+    const renderAvg = this.renderTimes.length
+      ? this.renderTimes.reduce((a, b) => a + b, 0) / this.renderTimes.length : 0;
+    return { avgMs: avg, maxMs: Math.max(...this.frameTimes), frames: this.frameCount, renderAvgMs: renderAvg, renderMaxMs: this.renderTimes.length ? Math.max(...this.renderTimes) : 0 };
+  }
+}

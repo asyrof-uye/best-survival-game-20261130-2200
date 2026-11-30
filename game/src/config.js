@@ -1,0 +1,130 @@
+// ASHLIGHT — every tuning value lives in this one file.
+// Change a number here and the whole game retunes; no magic numbers
+// are scattered through the other modules.
+export const CONFIG = {
+  // World + view
+  worldWidth: 2400,
+  worldHeight: 1800,
+  viewWidth: 1280,
+  viewHeight: 720,
+  seed: 20261130,
+
+  // Day / night rhythm (seconds). One full day is day + night.
+  dayLengthSec: 75,
+  nightLengthSec: 55,
+  daysToWin: 5,
+  dawnHour: 6, // clock shown in the HUD starts at 06:00
+
+  // Player
+  playerRadius: 18,
+  playerSpeed: 175,
+  playerDashSpeed: 540,
+  playerDashTimeSec: 0.16,
+  playerDashCooldownSec: 1.1,
+  playerMaxHealth: 100,
+  playerMaxHunger: 100,
+  playerMaxWarmth: 100,
+  hungerDrainPerSec: 0.55, // day
+  hungerDrainPerSecNight: 0.85,
+  starveHealthDrainPerSec: 2.5, // while hunger is 0
+  warmthDrainPerSecNight: 2.2, // at night, away from firelight
+  warmthRegenPerSecNearFire: 14,
+  fireWarmRadius: 190,
+  torchWarmRadius: 120,
+  gatherRange: 78,
+  chopRange: 92,
+  attackRange: 96,
+  attackArcRadians: 1.1,
+  attackCooldownSec: 0.38,
+  gatherCooldownSec: 0.45,
+  wolfBiteDamage: 9,
+  wolfBiteCooldownSec: 1.1,
+  spearDamage: 34,
+  axeDamage: 12, // bare hands / uncrafted swing
+
+  // Resources
+  treeWoodYield: 3,
+  treeHits: 3,
+  rockStoneYield: 3,
+  rockHits: 3,
+  bushBerryYield: 2,
+  fiberYield: 2,
+  fishYield: 1,
+  counts: { trees: 46, rocks: 26, bushes: 18, fiberTufts: 22, deer: 3 },
+
+  // Crafting costs
+  recipes: {
+    campfire: { wood: 5, stone: 3 },
+    torch: { wood: 2, fiber: 1 },
+    spear: { wood: 3, stone: 2 },
+    meal: { berry: 2, meat: 1 },
+    pyre: { wood: 10, stone: 5 },
+  },
+  campfireFuelSec: 90,
+  campfireFuelPerWoodSec: 30,
+  campfireLightRadius: 230,
+  torchLightRadius: 150,
+  fireDamageToWolvesPerSec: 6, // wolves standing in firelight burn a little
+
+  // Food
+  berryHunger: 14,
+  fishHunger: 18,
+  mealHunger: 42,
+  meatHungerRaw: 6,
+
+  // Wolves — escalation per day
+  wolvesPerNight: [0, 1, 2, 3, 4, 5], // index = day number
+  wolfSpeed: 132,
+  wolfSpeedPerDay: 9,
+  wolfHealth: 60,
+  wolfStalkRadius: 260,
+  wolfLungeRange: 150,
+  wolfLungeSpeed: 330,
+  wolfLungeTelegraphSec: 0.55,
+  wolfFearOfFireRadius: 150, // wolves will not enter this radius of a lit fire
+  wolfMeatDrop: 2,
+
+  // Weather
+  rainChancePerDayFrom: 3, // rain squalls from day 3 on
+  rainSlowFactor: 0.88,
+  lightningEverySecNight: 9,
+
+  // Camera + feel
+  cameraDamping: 5.2, // higher = snappier follow
+  cameraLead: 0.22, // fraction of velocity added as look-ahead
+  shakeOnBite: 7,
+  shakeOnChop: 2,
+
+  // Juice
+  pickupFloatTextMs: 900,
+  ghostTrailMs: 180,
+  hitParticleCount: 10,
+};
+
+// Costs shown in the crafting panel, in display order.
+export const RECIPE_ORDER = ['campfire', 'torch', 'spear', 'meal', 'pyre'];
+
+export const RECIPE_INFO = {
+  campfire: { name: 'Campfire', desc: 'Warmth + light. Wolves keep their distance.', icon: 'fire' },
+  torch: { name: 'Torch', desc: 'Carry light with you. Warms you a little.', icon: 'torch' },
+  spear: { name: 'Spear', desc: 'Fight back. Kills a wolf in two hits.', icon: 'spear' },
+  meal: { name: 'Cooked Meal', desc: 'Needs a lit campfire nearby. Restores 42 hunger.', icon: 'meal' },
+  pyre: { name: 'Signal Pyre', desc: 'Light it with a torch on any night to win.', icon: 'pyre' },
+};
+
+// Starting inventory (deliberately empty: everything is earned).
+export function freshInventory() {
+  return { wood: 0, stone: 0, fiber: 0, berry: 0, fish: 0, meat: 0, torch: 0, spear: 0, meal: 0 };
+}
+
+export const ITEM_INFO = {
+  wood: { name: 'Wood', color: '#b07a3e' },
+  stone: { name: 'Stone', color: '#9aa3ad' },
+  fiber: { name: 'Fiber', color: '#c9d47a' },
+  berry: { name: 'Berry', color: '#e5484d' },
+  fish: { name: 'Fish', color: '#7fb8d8' },
+  meat: { name: 'Meat', color: '#d88a7a' },
+  torch: { name: 'Torch', color: '#ffb347' },
+  spear: { name: 'Spear', color: '#d8cdb8' },
+  meal: { name: 'Meal', color: '#f2c14e' },
+};

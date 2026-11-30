@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASHLIGHT — Survive the Ember Isle</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game-wrap">
+  <canvas id="game-canvas" width="1280" height="720"></canvas>
+
+  <!-- Top HUD: vitals + day clock, in the same wood-and-ember art as the world -->
+  <div id="hud-top">
+    <div id="vitals">
+      <div class="vital"><span class="vital-label">Health</span><div class="bar"><div id="hud-health-fill" class="fill health"></div></div><b id="hud-health-num">100</b></div>
+      <div class="vital"><span class="vital-label">Hunger</span><div class="bar"><div id="hud-hunger-fill" class="fill hunger"></div></div><b id="hud-hunger-num">100</b></div>
+      <div class="vital"><span class="vital-label">Warmth</span><div class="bar"><div id="hud-warmth-fill" class="fill warmth"></div></div><b id="hud-warmth-num">100</b></div>
+    </div>
+    <div id="clock-box">
+      <div id="hud-dial" title="Day / night dial">☀</div>
+      <div><div id="hud-day">Day 1 / 5</div><div id="hud-clock" class="day">06:00 Day</div></div>
+    </div>
+  </div>
+
+  <div id="hud-objective">Goal: Gather wood + stone, then press C to build a Campfire.</div>
+  <div id="hud-message" class="hidden"></div>
+
+  <!-- Bottom: inventory + action buttons -->
+  <div id="hud-bottom">
+    <div id="inventory-bar"></div>
+    <div id="action-btns">
+      <button id="craft-btn" title="Crafting (C)">Craft (C)</button>
+      <button id="mute-btn" title="Mute (M)">Sound: ON (M)</button>
+    </div>
+  </div>
+  <div id="hint-bar">WASD move · Mouse aim · Click chop / fight · E gather / use · Shift dash · 1 berry · 2 meal · 3 fish · C craft · P pause</div>
+
+  <!-- Crafting panel -->
+  <div id="craft-panel" class="hidden">
+    <div class="panel-head"><h2>Craft</h2><button id="craft-close">✕</button></div>
+    <div id="craft-list"></div>
+    <p class="panel-note">Cooked meals need a lit campfire nearby. The pyre needs a torch to light.</p>
+  </div>
+
+  <div id="pause-banner" class="hidden">PAUSED — press P to continue</div>
+
+  <!-- Title screen -->
+  <div id="title-screen">
+    <div class="title-card">
+      <h1>ASHLIGHT</h1>
+      <p class="subtitle">Survive the Ember Isle</p>
+      <p class="pitch">Gather by day. Keep a fire alive by night. Build the signal pyre
+      and be rescued at dawn — before the ash wolves and the cold finish you.</p>
+      <ul class="controls">
+        <li><b>WASD / arrows</b> — move</li>
+        <li><b>Mouse + click</b> — aim, chop trees, fight wolves</li>
+        <li><b>E</b> — gather, light fires, fish at the pond</li>
+        <li><b>Shift</b> — dash &nbsp;·&nbsp; <b>1 / 2 / 3</b> — eat &nbsp;·&nbsp; <b>C</b> — craft</li>
+      </ul>
+      <button id="start-btn">Begin — Day 1</button>
+      <p class="goal-line">Survive 5 days. Light the Signal Pyre on any night to win.</p>
+    </div>
+  </div>
+
+  <!-- End screen -->
+  <div id="end-screen" class="hidden">
+    <div class="title-card">
+      <h1 id="end-title">RESCUED AT DAWN</h1>
+      <p id="end-stats" class="pitch"></p>
+      <button id="restart-btn">Play again (R)</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
