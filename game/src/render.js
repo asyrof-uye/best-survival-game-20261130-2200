@@ -13,6 +13,7 @@ function skyTint(daylight) {
   return {
     grass: mixColor([58, 122, 62], [32, 58, 66], 1 - daylight),
     grass2: mixColor([74, 142, 70], [38, 68, 72], 1 - daylight),
+    grass3: mixColor([44, 96, 50], [26, 46, 54], 1 - daylight), // darker patches
     sand: mixColor([196, 168, 118], [88, 80, 84], 1 - daylight),
     sea: mixColor([58, 128, 158], [22, 36, 60], 1 - daylight),
     pond: mixColor([86, 164, 196], [40, 70, 108], 1 - daylight),
@@ -86,6 +87,7 @@ export class Renderer {
     this.drawSeaAndIsland(state, pal, time);
     this.drawPond(state, pal, time);
     this.drawGrassTufts(state);
+    this.drawDecor(state);
     this.drawNodes(state, time);
     this.drawStructures(state, time);
     this.drawPickups(state, time);
@@ -132,9 +134,15 @@ export class Renderer {
     ctx.beginPath();
     ctx.ellipse(island.cx, island.cy, island.rx - island.beach, island.ry - island.beach, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Patchy darker grass for texture.
+    // Patchy lighter + darker grass for texture — no flat colour.
     ctx.fillStyle = pal.grass2;
     for (const p of state.world.grassPatches || []) {
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, p.r, p.r * 0.55, p.rot, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = pal.grass3;
+    for (const p of state.world.grassPatchesDark || []) {
       ctx.beginPath();
       ctx.ellipse(p.x, p.y, p.r, p.r * 0.55, p.rot, 0, Math.PI * 2);
       ctx.fill();
@@ -156,16 +164,46 @@ export class Renderer {
       ctx.ellipse(p.x, p.y, rr, rr * 0.72, 0, time * 0.4 + i * 2, time * 0.4 + i * 2 + 2.4);
       ctx.stroke();
     }
-    // Reeds at the pond edge.
+    // Fish ripples: two slow expanding rings so the water feels alive.
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    for (let i = 0; i < 2; i++) {
+      const ph = (time * 0.25 + i * 0.5) % 1;
+      const rr = 14 + ph * 46;
+      ctx.beginPath();
+      ctx.ellipse(p.x - 40 + i * 70, p.y + 18 - i * 26, rr, rr * 0.6, 0, 0, Math.PI * 2);
+      ctx.globalAlpha = 0.5 * (1 - ph);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    // Lily pads on the surface.
+    for (const lp of state.world.lilyPads || []) {
+      ctx.save();
+      ctx.translate(lp.x, lp.y);
+      ctx.rotate(lp.rot);
+      ctx.scale(lp.s, lp.s);
+      ctx.fillStyle = '#2e7a3c';
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, 0.3, Math.PI * 2 - 0.3);
+      ctx.lineTo(0, 0);
+      ctx.fill();
+      ctx.fillStyle = '#3f9a4e';
+      ctx.beginPath();
+      ctx.arc(-3, -3, 8, 0.3, Math.PI * 2 - 0.3);
+      ctx.lineTo(-3, -3);
+      ctx.fill();
+      ctx.restore();
+    }
+    // Reeds at the pond edge — denser than v1, clustered in two spots.
     ctx.strokeStyle = '#3d6b35';
     ctx.lineWidth = 3;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + 0.4;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + 0.4;
       const x = p.x + Math.cos(a) * (p.r + 6);
       const y = p.y + Math.sin(a) * (p.r * 0.72 + 6);
+      const hgt = 22 + (i % 3) * 6;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x + 4, y - 18, x + 8, y - 26);
+      ctx.quadraticCurveTo(x + 4, y - hgt * 0.7, x + 8, y - hgt);
       ctx.stroke();
     }
   }
@@ -184,6 +222,111 @@ export class Renderer {
       ctx.moveTo(g.x, g.y);
       ctx.lineTo(g.x + 4 * g.s, g.y - 13 * g.s);
       ctx.stroke();
+    }
+  }
+
+  // Decorative-only props: flowers, mushrooms, driftwood, pebbles,
+  // shells. Pure visual density — no gameplay, no collision. Culled
+  // by camera like the grass tufts.
+  drawDecor(state) {
+    const { ctx } = this;
+    const cam = state.camera;
+    const inView = (x, y, m = 40) =>
+      x > cam.x - m && x < cam.x + CONFIG.viewWidth + m &&
+      y > cam.y - m && y < cam.y + CONFIG.viewHeight + m;
+    const flowerColors = ['#ff8fb3', '#ffd166', '#f4f1e8', '#e88bb0'];
+    for (const f of state.world.flowers || []) {
+      if (!inView(f.x, f.y)) continue;
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.scale(f.s, f.s);
+      ctx.fillStyle = flowerColors[Math.floor(f.hue * flowerColors.length) % flowerColors.length];
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + f.rot;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * 4, Math.sin(a) * 4 - 4, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ffb347';
+      ctx.beginPath();
+      ctx.arc(0, -4, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    for (const m of state.world.mushrooms || []) {
+      if (!inView(m.x, m.y)) continue;
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.scale(m.s, m.s);
+      ctx.fillStyle = '#e8dcc8';
+      ctx.fillRect(-2, -6, 4, 7);
+      ctx.fillStyle = m.hue > 0.5 ? '#c65b4e' : '#a86b3f';
+      ctx.beginPath();
+      ctx.arc(0, -6, 7, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(244,241,232,0.9)';
+      ctx.beginPath();
+      ctx.arc(-3, -9, 1.4, 0, Math.PI * 2);
+      ctx.arc(3, -8, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    for (const d of state.world.driftwood || []) {
+      if (!inView(d.x, d.y)) continue;
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.rotate(d.rot);
+      ctx.scale(d.s, d.s);
+      ctx.strokeStyle = '#7a5c38';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-16, 0);
+      ctx.quadraticCurveTo(0, -6, 16, 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#9a7a4e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-10, -2);
+      ctx.lineTo(12, -1);
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const p of state.world.pebbles || []) {
+      if (!inView(p.x, p.y)) continue;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.scale(p.s, p.s);
+      ctx.fillStyle = '#8b939c';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 6, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#aab2bb';
+      ctx.beginPath();
+      ctx.ellipse(-1, -1, 3.5, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    for (const s of state.world.shells || []) {
+      if (!inView(s.x, s.y)) continue;
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.rot);
+      ctx.scale(s.s, s.s);
+      ctx.fillStyle = s.hue > 0.5 ? '#f2c9d8' : '#f4f1e8';
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(180,120,130,0.7)';
+      ctx.lineWidth = 1;
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * 2, 0);
+        ctx.lineTo(i * 3, -5);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
   }
 
@@ -709,6 +852,26 @@ export class Renderer {
     }
     if (state.player.inventory.torch > 0) hole(state.player.x, state.player.y, CONFIG.torchLightHoleRadius, 0.85);
     dctx.globalCompositeOperation = 'source-over';
+    // Moon glitter: static sparkle dashes under the moon glow, so the
+    // top of a night frame (usually open sea) never reads as one flat
+    // dark band. Positions come from an index hash — fully static, so
+    // screenshots stay byte-identical across runs.
+    if (darkness > 0.3) {
+      const hash = (i, s) => { const v = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return v - Math.floor(v); };
+      dctx.strokeStyle = 'rgba(190,210,255,0.20)';
+      dctx.lineWidth = 2;
+      for (let i = 0; i < 36; i++) {
+        const gx = 700 + hash(i, 1) * 560;
+        const gy = 8 + hash(i, 2) * 400 * (1 - (gx - 700) / 900);
+        const len = 5 + hash(i, 3) * 12;
+        dctx.globalAlpha = 0.10 + hash(i, 4) * 0.14;
+        dctx.beginPath();
+        dctx.moveTo(gx, gy);
+        dctx.lineTo(gx + len, gy);
+        dctx.stroke();
+      }
+      dctx.globalAlpha = 1;
+    }
     ctx.drawImage(dark, 0, 0);
   }
 

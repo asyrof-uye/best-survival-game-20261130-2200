@@ -51,13 +51,55 @@ export function generateWorld(seed) {
 
   // Tufts of dune grass purely for looks, denser near the beach.
   const grassTufts = [];
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < CONFIG.grassTuftCount; i++) {
     const a = rng() * Math.PI * 2;
     const r = Math.sqrt(rng());
     grassTufts.push({
       x: cx + Math.cos(a) * island.rx * 0.97 * r,
       y: cy + Math.sin(a) * island.ry * 0.97 * r,
       s: range(rng, 0.6, 1.4), rot: rng() * Math.PI * 2,
+    });
+  }
+
+  // Decorative-only props: visual density with zero gameplay effect.
+  // Flowers + pebbles + mushrooms live on grass; driftwood + shells
+  // live on the beach ring (ellipse radius fraction 0.93–0.99).
+  const onGrass = (x, y) => groundAt({ island }, x, y) !== 2;
+  const scatterRing = (count, minF, maxF, keepOut) => {
+    const out = [];
+    let guard = 0;
+    while (out.length < count && guard++ < count * 40) {
+      const a = rng() * Math.PI * 2;
+      const f = minF + (maxF - minF) * Math.sqrt(rng());
+      const x = cx + Math.cos(a) * island.rx * f;
+      const y = cy + Math.sin(a) * island.ry * f;
+      if (keepOut && keepOut(x, y)) continue;
+      if (Math.hypot(x - pond.x, y - pond.y) < pond.r + 40) continue;
+      out.push({ x, y, s: range(rng, 0.8, 1.3), rot: rng() * Math.PI * 2, hue: rng() });
+    }
+    return out;
+  };
+  const flowers = scatter(CONFIG.decor.flowers, 0, 0, (x, y) => onGrass(x, y) || nearSpawn(x, y));
+  const pebbles = scatter(CONFIG.decor.pebbles, 0, 0, (x, y) => onGrass(x, y) || nearSpawn(x, y));
+  const driftwood = scatterRing(CONFIG.decor.driftwood, 0.93, 0.99, nearSpawn);
+  const shells = scatterRing(CONFIG.decor.shells, 0.93, 0.99, nearSpawn);
+  // Mushrooms cluster at the foot of random trees.
+  const mushrooms = [];
+  for (let i = 0; i < CONFIG.decor.mushrooms; i++) {
+    const t = trees[Math.floor(rng() * trees.length)];
+    const a = rng() * Math.PI * 2;
+    const d = range(rng, 24, 56);
+    mushrooms.push({ x: t.x + Math.cos(a) * d, y: t.y + Math.sin(a) * d, s: range(rng, 0.7, 1.2), rot: rng() * Math.PI * 2, hue: rng() });
+  }
+  // Lily pads on the pond surface (seeded, deterministic).
+  const lilyPads = [];
+  for (let i = 0; i < 7; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng()) * 0.72;
+    lilyPads.push({
+      x: pond.x + Math.cos(a) * pond.r * r,
+      y: pond.y + Math.sin(a) * pond.r * 0.72 * r,
+      s: range(rng, 0.7, 1.3), rot: rng() * Math.PI * 2,
     });
   }
 
@@ -74,6 +116,7 @@ export function generateWorld(seed) {
 
   return {
     island, pond, trees, rocks, bushes, fiberTufts, grassTufts, motes,
+    flowers, mushrooms, driftwood, pebbles, shells, lilyPads,
     // Player wakes on the southern beach.
     spawn: { x: cx, y: cy + 620 },
     rng,

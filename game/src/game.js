@@ -34,14 +34,23 @@ export class Game {
 
   reset() {
     const world = generateWorld(CONFIG.seed);
-    // Patchy darker grass for texture (seeded positions).
+    // Patchy grass for texture (seeded positions): a lighter tone and
+    // a darker tone, so no stretch of ground is one flat colour.
     world.grassPatches = [];
+    world.grassPatchesDark = [];
     const rng = world.rng;
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < CONFIG.grassPatchCount; i++) {
       world.grassPatches.push({
         x: world.island.cx + (rng() - 0.5) * world.island.rx * 1.7,
         y: world.island.cy + (rng() - 0.5) * world.island.ry * 1.7,
         r: 40 + rng() * 90, rot: rng() * Math.PI,
+      });
+    }
+    for (let i = 0; i < CONFIG.grassPatchDarkCount; i++) {
+      world.grassPatchesDark.push({
+        x: world.island.cx + (rng() - 0.5) * world.island.rx * 1.7,
+        y: world.island.cy + (rng() - 0.5) * world.island.ry * 1.7,
+        r: 30 + rng() * 60, rot: rng() * Math.PI,
       });
     }
     this.world = world;

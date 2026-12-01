@@ -40,14 +40,26 @@ function spawnWolvesAround(game, count, radius) {
 }
 
 // An inland tree with grass under it — never a beach-edge tree.
+// Fix 2: pick the tree with the MOST neighbours in 320px, not the one
+// closest to the island centre — the day cover should sit in a dense
+// cluster, not in the middle of an empty field.
 function inlandTree(game) {
   const cx = game.world.island.cx;
   const cy = game.world.island.cy;
+  const nodes = [...game.world.trees, ...game.world.rocks, ...game.world.bushes];
   let best = game.world.trees[0];
+  let bestScore = -1;
   let bestD = Infinity;
   for (const t of game.world.trees) {
+    if (groundAt(game.world, t.x, t.y) !== 2) continue;
+    let neighbours = 0;
+    for (const n of nodes) {
+      if (n !== t && dist(t.x, t.y, n.x, n.y) < 320) neighbours++;
+    }
     const d = dist(t.x, t.y, cx, cy);
-    if (groundAt(game.world, t.x, t.y) === 2 && d < bestD) { best = t; bestD = d; }
+    if (neighbours > bestScore || (neighbours === bestScore && d < bestD)) {
+      best = t; bestScore = neighbours; bestD = d;
+    }
   }
   return best;
 }
@@ -130,7 +142,10 @@ export function applyShot(game, name) {
     setCycle(game, 4, true, 0.5);
     giveInventory(game, { wood: 5, stone: 3, berry: 1, fiber: 2, torch: 1, spear: 1, meat: 2, meal: 1 });
     // Player by the pond, spear raised, a slain wolf's meat on the ground.
-    const ps = landSpot(game, game.world.pond.x + game.world.pond.r + 60, game.world.pond.y + 40);
+    // Fix 2: staged ~120px further south than v1 so the camera top
+    // lands on grass/beach instead of open sea — the top of the frame
+    // was a ~30% empty dark band. The pond stays in frame, top-left.
+    const ps = landSpot(game, game.world.pond.x + game.world.pond.r + 60, game.world.pond.y + 160);
     p.x = ps.x;
     p.y = ps.y;
     buildCampfireAt(game, p.x - 160, p.y + 90, true, 45);

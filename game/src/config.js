@@ -52,7 +52,13 @@ export const CONFIG = {
   bushBerryYield: 2,
   fiberYield: 2,
   fishYield: 1,
-  counts: { trees: 46, rocks: 26, bushes: 18, fiberTufts: 22, deer: 3 },
+  counts: { trees: 60, rocks: 34, bushes: 24, fiberTufts: 30, deer: 4 },
+  // Decorative-only props (visual density, NOT gatherable — no economy
+  // change): flowers, mushrooms, driftwood, pebbles, shells.
+  decor: { flowers: 48, mushrooms: 26, driftwood: 12, pebbles: 36, shells: 20 },
+  grassTuftCount: 480, // was 260 — bare grass was the biggest dead band
+  grassPatchCount: 110, // was 60 — more ground-tone variation
+  grassPatchDarkCount: 50, // darker patches, second ground tone
 
   // Crafting costs
   recipes: {
