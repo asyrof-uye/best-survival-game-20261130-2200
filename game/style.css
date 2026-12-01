@@ -78,19 +78,28 @@ html, body { background: #0d0f14; font-family: "Trebuchet MS", Verdana, sans-ser
 /* --- crafting panel --- */
 #craft-panel {
   position: absolute; top: 96px; right: 14px; width: 340px;
-  background: rgba(20, 16, 12, 0.94); border: 2px solid #ffb347; border-radius: 12px;
+  /* Never overflow the viewport bottom: 5 recipes + note must fit. */
+  max-height: calc(720px - 110px); overflow-y: auto;
+  /* Fully opaque now (was 0.94): the panel covers the action buttons at
+     the bottom-right, and any translucency lets their text ghost through. */
+  background: #14100c; border: 2px solid #ffb347; border-radius: 12px;
   color: #ffe9b0; padding: 12px 14px;
 }
-.panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+/* While the panel is open it covers the bottom-right; the footer hint
+   bar would be clipped behind it, so hide it instead. */
+body.craft-open #hint-bar { display: none; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .panel-head h2 { font-size: 20px; }
 #craft-close { background: none; border: none; color: #ffe9b0; font-size: 18px; cursor: pointer; }
-.craft-row { border-top: 1px solid #6b4a2a; padding: 9px 0; display: flex; flex-direction: column; gap: 3px; }
+/* Tight rows: all 5 recipes + the note must fit inside the panel's
+   max-height without scrolling, or the note gets cut off. */
+.craft-row { border-top: 1px solid #6b4a2a; padding: 5px 0; display: flex; flex-direction: column; gap: 2px; }
 .craft-row b { font-size: 16px; color: #fff; }
 .craft-row span { font-size: 14px; color: #e8d9b0; }
 .craft-row i { font-size: 14px; color: #ffb347; font-style: normal; }
 .craft-row button {
-  margin-top: 4px; background: #c96f2e; color: #fff; border: 2px solid #ffb347;
-  border-radius: 6px; font-size: 14px; font-weight: bold; padding: 6px 10px; cursor: pointer;
+  margin-top: 2px; background: #c96f2e; color: #fff; border: 2px solid #ffb347;
+  border-radius: 6px; font-size: 14px; font-weight: bold; padding: 5px 10px; cursor: pointer;
 }
 .craft-row button:disabled { background: #4a4038; border-color: #6b4a2a; color: #b0a898; cursor: not-allowed; }
 .craft-row.disabled { opacity: 0.75; }

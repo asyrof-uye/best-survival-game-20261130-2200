@@ -16,7 +16,9 @@ export const CONFIG = {
   dawnHour: 6, // clock shown in the HUD starts at 06:00
 
   // Player
-  playerRadius: 18,
+  playerRadius: 18, // collision radius — NEVER change the draw scale here
+  playerDrawScale: 1.6, // visual-only sprite scale (thumbnail readability)
+  wolfDrawScale: 1.35, // visual-only wolf scale (collision radius stays 16)
   playerSpeed: 175,
   playerDashSpeed: 540,
   playerDashTimeSec: 0.16,
@@ -62,8 +64,13 @@ export const CONFIG = {
   },
   campfireFuelSec: 90,
   campfireFuelPerWoodSec: 30,
-  campfireLightRadius: 230,
+  campfireLightRadius: 230, // gameplay: wolf burn radius uses this * 0.8
+  nightGlowRadius: 300, // visual-only light hole around a lit fire at night
+  nightWideGlowRadius: 430, // soft wide halo around a lit fire at night
+  nightDarknessAlpha: 0.55, // was 0.72 — night must stay dark, but readable
+  playerLightRadius: 185, // visual-only light hole around the player
   torchLightRadius: 150,
+  torchLightHoleRadius: 170, // visual-only torch hole (slightly wider)
   fireDamageToWolvesPerSec: 6, // wolves standing in firelight burn a little
 
   // Food
@@ -88,6 +95,11 @@ export const CONFIG = {
   rainChancePerDayFrom: 3, // rain squalls from day 3 on
   rainSlowFactor: 0.88,
   lightningEverySecNight: 9,
+  lightningFlashDecayPerSec: 1.6, // was 2.2 — flash must survive long enough to read
+
+  // Fireflies / ash motes (visual only)
+  moteCount: 160, // was 90 — night frames need more lit points
+  moteSizeMax: 3.0,
 
   // Camera + feel
   cameraDamping: 5.2, // higher = snappier follow

@@ -81,7 +81,9 @@ export function applyShot(game, name) {
     p.y = spot.y;
     tree.hp = 1;
     buildCampfireAt(game, p.x + 130, p.y + 70, false, 0);
-    spawnWolvesAround(game, 1, 330);
+    // Wolf closer than v1 (330) so it is inside the frame and readable,
+    // not a dark blob on the far treeline.
+    spawnWolvesAround(game, 1, 250);
     game.wolves[0].state = 'stalk';
     game.showMessage('Day 1 — chop wood, gather stone, build a fire before dark.', 8);
   } else if (name === 'night') {
@@ -95,20 +97,29 @@ export function applyShot(game, name) {
     p.health = 82;
     p.hunger = 61;
     p.warmth = 88;
-    spawnWolvesAround(game, 3, 215);
+    // Wolves closer than v1 (215) so all three sit inside the fire's
+    // light pool and read as a threat, not as dark smudges.
+    spawnWolvesAround(game, 3, 165);
     game.wolves.forEach((w, i) => { w.state = i === 0 ? 'telegraph' : 'stalk'; w.stateTime = 0.4; });
     game.showMessage('Night 2 — the ash wolves are hunting. Stay near the fire!', 8);
   } else if (name === 'craft') {
-    setCycle(game, 3, false, 0.92); // late dusk, sky turning ember
+    setCycle(game, 3, false, 0.88); // late dusk, sky turning ember
+    // (0.88 + the 10s dusk transition lands the screenshot at daylight
+    // ~0.7 — stable dusk, not a knife-edge flip into night.)
     giveInventory(game, { wood: 12, stone: 8, berry: 5, fiber: 4, torch: 1, spear: 1, fish: 2, meat: 2 });
     // Triangle on open grass, clear of the craft panel: pyre right of
     // centre, campfire left, player between them facing the pyre.
+    // v1 fix: the pyre label was overlapped by the player sprite, so the
+    // player now stands further left and the pyre further right — the
+    // label pill (pyre.x ± ~110px) clears both the player and the panel.
+    // Pyre at +125 (was +150): the pill's right edge must clear the
+    // craft panel's left edge (screen x 926) with margin.
     const centre = landSpot(game, game.world.island.cx + 80, game.world.island.cy - 60);
-    p.x = centre.x;
+    p.x = centre.x - 40;
     p.y = centre.y;
     p.angle = 0;
-    game.structures.push({ kind: 'pyre', x: centre.x + 120, y: centre.y - 30, lit: false });
-    buildCampfireAt(game, centre.x - 170, centre.y + 60, true, 55);
+    game.structures.push({ kind: 'pyre', x: centre.x + 125, y: centre.y - 30, lit: false });
+    buildCampfireAt(game, centre.x - 200, centre.y + 70, true, 55);
     p.health = 94;
     p.hunger = 74;
     p.warmth = 90;
@@ -124,9 +135,14 @@ export function applyShot(game, name) {
     p.y = ps.y;
     buildCampfireAt(game, p.x - 160, p.y + 90, true, 45);
     game.raining = true;
-    game.lightningFlash = 0.8;
+    // Lightning must be VISIBLE in the still: the flash decays in under
+    // a second, so re-arm the timer to fire ~2.45s after staging — the
+    // driver screenshots at ~2.5s, while the flash is still bright.
+    game.lightningFlash = 0.9;
+    game.lightningTimer = 2.45;
     game.pickups.push({ x: p.x + 70, y: p.y + 30, kind: 'meat', n: 2 });
-    spawnWolvesAround(game, 2, 250);
+    // Wolves closer than v1 (250) so both are in frame by the pond.
+    spawnWolvesAround(game, 2, 190);
     p.health = 68;
     p.hunger = 52;
     p.warmth = 71;

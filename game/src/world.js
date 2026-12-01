@@ -64,10 +64,10 @@ export function generateWorld(seed) {
   // Fireflies / ash motes drift over the whole island; positions are
   // seeded so the first frame already looks alive.
   const motes = [];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < CONFIG.moteCount; i++) {
     motes.push({
       x: range(rng, 0, W), y: range(rng, 0, H),
-      s: range(rng, 0.7, 2.2), vx: range(rng, -9, 9), vy: range(rng, -14, -4),
+      s: range(rng, 0.7, CONFIG.moteSizeMax), vx: range(rng, -9, 9), vy: range(rng, -14, -4),
       ph: range(rng, 0, Math.PI * 2),
     });
   }

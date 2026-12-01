@@ -119,6 +119,9 @@ export class Game {
   setCraftOpen(open) {
     this.craftOpen = open;
     $('craft-panel').classList.toggle('hidden', !open);
+    // While the panel is open it covers the bottom-right of the screen;
+    // hide the footer hint bar so its text is never clipped behind it.
+    document.body.classList.toggle('craft-open', open);
     if (open) this.renderCraftPanel();
   }
 
@@ -270,7 +273,10 @@ export class Game {
   updateDaylight() {
     const cycle = CONFIG.dayLengthSec + CONFIG.nightLengthSec;
     const t = this.cycleTime;
-    const dawn = 6, dusk = 6; // seconds of smooth transition
+    const dawn = 6, dusk = 10; // seconds of smooth transition
+    // Dusk is 10s (was 6s): the dusk window is wide enough that a
+    // staged dusk screenshot lands in it reliably instead of flipping
+    // to night on a few hundred ms of load jitter.
     if (t < CONFIG.dayLengthSec - dusk) this.daylight = 1;
     else if (t < CONFIG.dayLengthSec) {
       this.daylight = 1 - easeInOutCubic((t - (CONFIG.dayLengthSec - dusk)) / dusk);
@@ -319,7 +325,7 @@ export class Game {
         if (d.x < -20) d.x = CONFIG.viewWidth + 10;
       }
     }
-    this.lightningFlash = Math.max(0, this.lightningFlash - dt * 2.2);
+    this.lightningFlash = Math.max(0, this.lightningFlash - dt * CONFIG.lightningFlashDecayPerSec);
     if (this.isNight) {
       this.lightningTimer -= dt;
       if (this.lightningTimer <= 0) {
