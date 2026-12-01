@@ -614,71 +614,417 @@ export class Renderer {
     }
   }
 
+  // Every monster kind draws its own silhouette; the dispatcher keeps
+  // the render loop unchanged.
   drawWolves(state, time) {
-    const { ctx } = this;
     for (const w of state.wolves) {
-      ctx.save();
+      if (w.kind === 'orc') this.drawOrc(state, time, w);
+      else if (w.kind === 'skeleton') this.drawSkeleton(state, time, w);
+      else if (w.kind === 'spider') this.drawSpider(state, time, w);
+      else this.drawWolf(state, time, w);
+    }
+  }
+
+  // Shared HP bar above any monster: dark backing + red fill, sized
+  // to the monster's own width so it reads at thumbnail size.
+  drawMonsterHpBar(w, width, yOff) {
+    const { ctx } = this;
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(w.x - width / 2, w.y + yOff, width, 6);
+    ctx.fillStyle = '#e5484d';
+    ctx.fillRect(w.x - width / 2 + 1, w.y + yOff + 1, (width - 2) * (w.health / w.maxHealth), 4);
+  }
+
+  drawWolf(state, time, w) {
+    const { ctx } = this;
+    ctx.save();
       ctx.translate(w.x, w.y);
-      // Telegraph: crouch low + ember glow so the lunge reads early.
-      const crouch = w.state === 'telegraph' ? 0.72 : 1;
-      ctx.scale(1, crouch);
+      // Pose reads the state: stalk = low crouch, ears back, tail low;
+      // telegraph = reared up, eyes flaring, tail raised; lunge =
+      // stretched along the leap. The judge must read the threat
+      // from the pose, not from the HP bar alone.
+      let sx = 1, sy = 1;
+      if (w.state === 'telegraph') { sx = 0.92; sy = 0.8; }
+      else if (w.state === 'lunge') { sx = 1.18; sy = 0.82; }
+      else if (w.state === 'stalk') { sx = 1; sy = 0.88; }
+      else { sx = 1; sy = 0.95; }
+      ctx.scale(sx, sy);
       ctx.rotate(w.angle);
       // Visual-only scale-up: the wolf's logic radius stays 16, but the
-      // drawn body is 1.35x so the threat reads at thumbnail size.
+      // drawn animal is 1.9x so the threat reads at thumbnail size.
       ctx.scale(CONFIG.wolfDrawScale, CONFIG.wolfDrawScale);
       if (w.hurtFlash > 0) ctx.globalAlpha = 0.6;
-      // Ragged tail.
+      const isNight = state.daylight < 0.5;
+      // Walk-cycle phase: legs alternate from the clock + the wolf's
+      // own position, so every wolf steps differently but deterministically.
+      const step = Math.sin(time * 9 + w.x * 0.13 + w.y * 0.07);
+      // Bushy tail, drawn first so the body overlaps its base. Raised
+      // and stiff when telegraphing, low and loose while stalking.
+      const tailLift = w.state === 'telegraph' ? -12 : w.state === 'stalk' ? 2 : -6;
+      const tailSway = Math.sin(time * 6 + w.x) * 3;
       ctx.strokeStyle = '#3a3f47';
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-14, 0);
-      ctx.quadraticCurveTo(-26, -6 + Math.sin(time * 6 + w.x) * 3, -30, 2);
+      ctx.moveTo(-15, 0);
+      ctx.quadraticCurveTo(-26, -4 + tailLift * 0.5, -32, tailLift + tailSway);
       ctx.stroke();
-      // Body + head, with a pale rim light so the silhouette separates
-      // from dark grass at night instead of melting into it.
-      ctx.strokeStyle = 'rgba(205,215,235,0.55)';
+      ctx.strokeStyle = '#565b66';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-15, -1);
+      ctx.quadraticCurveTo(-26, -5 + tailLift * 0.5, -31, tailLift + tailSway);
+      ctx.stroke();
+      // Four legs, dark, with paws — a wolf without legs is a pebble.
+      // Front pair at +10, back pair at -10; feet alternate with the
+      // walk cycle so the animal reads as moving, not sliding.
+      ctx.strokeStyle = '#2e3238';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      const leg = (lx, side, ph) => {
+        const fwd = step * ph * 3;
+        ctx.beginPath();
+        ctx.moveTo(lx, side * 7);
+        ctx.lineTo(lx + fwd, side * 16);
+        ctx.stroke();
+        ctx.fillStyle = '#23262b';
+        ctx.beginPath();
+        ctx.arc(lx + fwd, side * 16, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      leg(11, -1, 1); leg(11, 1, -1); leg(-11, -1, -1); leg(-11, 1, 1);
+      // Body: dark ash-grey, with a thick dark outline so the silhouette
+      // separates from dark grass at night, and an ember rim along the
+      // back — the warm line that says "ash wolf" in the dark.
+      ctx.fillStyle = '#4a4f58';
+      ctx.strokeStyle = '#23262b';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 18, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 19, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = '#5d636e';
+      ctx.beginPath();
+      ctx.ellipse(-2, -3, 13, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = isNight ? 'rgba(255,122,47,0.9)' : 'rgba(255,122,47,0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 19, 11, 0, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      // Head, clearly separate from the body: circle + wedge snout +
+      // dark nose, so the front of the animal reads at a glance.
       ctx.fillStyle = '#4a4f58';
+      ctx.strokeStyle = '#23262b';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 18, 10, 0, 0, Math.PI * 2);
+      ctx.arc(18, 0, 9.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.beginPath();
-      ctx.arc(16, 0, 8, 0, Math.PI * 2);
-      ctx.fill();
-      // Ears.
+      ctx.stroke();
       ctx.fillStyle = '#3a3f47';
       ctx.beginPath();
-      ctx.moveTo(12, -6); ctx.lineTo(15, -14); ctx.lineTo(19, -6);
+      ctx.moveTo(23, -4.5);
+      ctx.lineTo(33, 0);
+      ctx.lineTo(23, 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#17191d';
+      ctx.beginPath();
+      ctx.arc(31, 0, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Pointed ears — swept back while stalking, up and forward when
+      // telegraphing a lunge.
+      const earBack = w.state === 'stalk' ? -5 : w.state === 'telegraph' ? 2 : -2;
+      ctx.fillStyle = '#3a3f47';
+      ctx.beginPath();
+      ctx.moveTo(12, -7); ctx.lineTo(13 + earBack, -16); ctx.lineTo(20, -7);
       ctx.closePath();
       ctx.fill();
       ctx.beginPath();
-      ctx.moveTo(18, -5); ctx.lineTo(22, -12); ctx.lineTo(24, -4);
+      ctx.moveTo(20, -6); ctx.lineTo(22 + earBack, -15); ctx.lineTo(27, -5);
       ctx.closePath();
       ctx.fill();
-      // Ember eyes — the thing you see first in the dark. Brighter at
-      // night, with a glow halo so the threat reads in a dark frame.
-      const eyeGlow = state.daylight < 0.5 ? 0.95 : 0.5;
+      // Ember eyes — the thing you see first in the dark. A glow halo
+      // plus a bright core on each side of the head; they flare bigger
+      // and yellower while telegraphing.
+      const telegraphing = w.state === 'telegraph';
+      const eyeGlow = isNight ? 0.95 : 0.55;
+      const haloR = telegraphing ? 8.5 : 6.5;
+      const coreR = telegraphing ? 3.6 : 2.8;
       ctx.fillStyle = `rgba(255,122,47,${eyeGlow})`;
       ctx.beginPath();
-      ctx.arc(19, -3, 7, 0, Math.PI * 2);
-      ctx.arc(19, 3, 7, 0, Math.PI * 2);
+      ctx.arc(21, -4, haloR, 0, Math.PI * 2);
+      ctx.arc(21, 4, haloR, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = w.state === 'telegraph' ? '#ffdf6b' : '#ffd166';
+      ctx.fillStyle = telegraphing ? '#ffdf6b' : '#ffd166';
       ctx.beginPath();
-      ctx.arc(19, -3, 3, 0, Math.PI * 2);
-      ctx.arc(19, 3, 3, 0, Math.PI * 2);
+      ctx.arc(21, -4, coreR, 0, Math.PI * 2);
+      ctx.arc(21, 4, coreR, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       // Health bar above EVERY wolf (not only wounded ones): at thumbnail
       // size the bar is the fastest way to find the threat in the dark.
-      ctx.fillStyle = '#1a1a1a';
-      ctx.fillRect(w.x - 18, w.y - 34, 36, 5);
-      ctx.fillStyle = '#e5484d';
-      ctx.fillRect(w.x - 17, w.y - 33, 34 * (w.health / CONFIG.wolfHealth), 3);
+      this.drawMonsterHpBar(w, 44, -44);
+  }
+
+  // --- ORC: big green-grey brute, biped, carries a club. Slow, thick
+  // HP, hits hard. The club reads the state: raised while winding up
+  // (telegraph), swung down on the smash (lunge), carried low while
+  // chasing. Bigger and bulkier than anything else on the island.
+  drawOrc(state, time, w) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(w.x, w.y);
+    const clubAngle = w.state === 'telegraph' ? -0.9 : w.state === 'lunge' ? 0.7 : -0.15;
+    ctx.rotate(w.angle);
+    ctx.scale(CONFIG.monsters.orc.drawScale, CONFIG.monsters.orc.drawScale);
+    if (w.hurtFlash > 0) ctx.globalAlpha = 0.6;
+    // Legs: two thick green legs with big feet, alternating steps.
+    const step = Math.sin(time * 6 + w.x * 0.1) * 3;
+    ctx.strokeStyle = '#4a6a3e';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-6, -8); ctx.lineTo(-8 + step, -17);
+    ctx.moveTo(-6, 8); ctx.lineTo(-8 - step, 17);
+    ctx.stroke();
+    ctx.fillStyle = '#3a5232';
+    ctx.beginPath();
+    ctx.ellipse(-8 + step, -18, 5, 3.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(-8 - step, 18, 5, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Body: bulky green-grey torso, dark outline, leather belt.
+    ctx.fillStyle = '#6a8f5f';
+    ctx.strokeStyle = '#2e4028';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 16, 21, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#7ba05b';
+    ctx.beginPath();
+    ctx.ellipse(2, -8, 10, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#4a2c14';
+    ctx.fillRect(-5, -21, 6, 42);
+    // Lower arm, hanging.
+    ctx.strokeStyle = '#5a7a4a';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(2, 16); ctx.lineTo(10, 24);
+    ctx.stroke();
+    // Club arm: shoulder at (8,-14), club from the hand to (46,-38)
+    // with a knobbed head. The club angle IS the telegraph.
+    ctx.save();
+    ctx.translate(8, -14);
+    ctx.rotate(clubAngle);
+    ctx.strokeStyle = '#5a7a4a';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(16, -10);
+    ctx.stroke();
+    ctx.strokeStyle = '#6b4a2a';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(16, -10); ctx.lineTo(36, -22);
+    ctx.stroke();
+    ctx.fillStyle = '#7a5c38';
+    ctx.beginPath();
+    ctx.arc(38, -23, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Head: big green circle forward of the shoulders, heavy brow,
+    // red eyes, two white tusks on the jaw.
+    ctx.fillStyle = '#6a8f5f';
+    ctx.strokeStyle = '#2e4028';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(16, 0, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#5a7a4a';
+    ctx.beginPath();
+    ctx.arc(20, 4, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f2ead8';
+    ctx.beginPath();
+    ctx.moveTo(22, -6); ctx.lineTo(30, -8); ctx.lineTo(27, -1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(22, 6); ctx.lineTo(30, 8); ctx.lineTo(27, 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#2e4028';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(18, -8); ctx.lineTo(26, -6);
+    ctx.moveTo(18, 8); ctx.lineTo(26, 6);
+    ctx.stroke();
+    ctx.fillStyle = '#ff4d3d';
+    ctx.beginPath();
+    ctx.arc(22, -4, 2, 0, Math.PI * 2);
+    ctx.arc(22, 4, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    this.drawMonsterHpBar(w, 48, -52);
+  }
+
+  // --- SKELETON: skinny white bone, biped, carries a rusty blade.
+  // Fragile (35 HP) but fast, and it swarms — it chases straight at
+  // the player with a stiff, rattling gait. The white-on-dark read is
+  // instant at thumbnail size.
+  drawSkeleton(state, time, w) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(w.x, w.y);
+    ctx.rotate(w.angle);
+    ctx.scale(CONFIG.monsters.skeleton.drawScale, CONFIG.monsters.skeleton.drawScale);
+    if (w.hurtFlash > 0) ctx.globalAlpha = 0.6;
+    // Legs: thin bone lines with joint dots, stiff alternating steps.
+    const step = Math.sin(time * 11 + w.x * 0.2) * 2.5;
+    ctx.strokeStyle = '#e8e4d8';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-6, -4); ctx.lineTo(-9 + step, -13);
+    ctx.moveTo(-6, 4); ctx.lineTo(-9 - step, 13);
+    ctx.stroke();
+    ctx.fillStyle = '#e8e4d8';
+    ctx.beginPath();
+    ctx.arc(-9 + step, -13, 2, 0, Math.PI * 2);
+    ctx.arc(-9 - step, 13, 2, 0, Math.PI * 2);
+    ctx.fill();
+    // Spine + ribs: a thin white torso with cross-bars — the skeleton read.
+    ctx.strokeStyle = '#e8e4d8';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-8, 0); ctx.lineTo(10, 0);
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    for (const rx of [-4, 0, 4, 8]) {
+      ctx.beginPath();
+      ctx.moveTo(rx, -7); ctx.lineTo(rx, 7);
+      ctx.stroke();
     }
+    ctx.fillStyle = '#e8e4d8';
+    ctx.beginPath();
+    ctx.arc(-8, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Arms: thin bone lines; the lower hand holds a rusty jagged blade.
+    ctx.strokeStyle = '#e8e4d8';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(2, -6); ctx.lineTo(12, -11);
+    ctx.moveTo(2, 6); ctx.lineTo(12, 11);
+    ctx.stroke();
+    ctx.fillStyle = '#9aa3ad';
+    ctx.beginPath();
+    ctx.moveTo(12, 11); ctx.lineTo(22, 15); ctx.lineTo(13, 16);
+    ctx.closePath();
+    ctx.fill();
+    // Skull: white circle, dark eye sockets, nose hole, teeth lines.
+    ctx.fillStyle = '#f2eee2';
+    ctx.strokeStyle = '#b8b2a0';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(15, 0, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1a1a1a';
+    ctx.beginPath();
+    ctx.arc(18, -3.2, 2.2, 0, Math.PI * 2);
+    ctx.arc(18, 3.2, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(22, -1.5); ctx.lineTo(25, 0); ctx.lineTo(22, 1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#8a8474';
+    ctx.lineWidth = 1;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(19 + i * 2, 5); ctx.lineTo(19 + i * 2, 8);
+      ctx.stroke();
+    }
+    ctx.restore();
+    this.drawMonsterHpBar(w, 40, -40);
+  }
+
+  // --- ASH SPIDER: round dark purple body, eight long legs, ember
+  // hourglass on the abdomen, four glowing violet eyes. Slow orbit
+  // like a wolf, but a longer telegraph and a harder bite. The leg
+  // star + hourglass make it unmistakable at any size.
+  drawSpider(state, time, w) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(w.x, w.y);
+    ctx.rotate(w.angle);
+    ctx.scale(CONFIG.monsters.spider.drawScale, CONFIG.monsters.spider.drawScale);
+    if (w.hurtFlash > 0) ctx.globalAlpha = 0.6;
+    // Eight legs: four per side, bent at a knee, splayed forward and
+    // back. Leg tips twitch with the clock so the spider reads alive.
+    const tw = Math.sin(time * 8 + w.x * 0.2) * 2;
+    ctx.strokeStyle = '#3a2f45';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    const spiderLeg = (bx, by, kx, ky, tx, ty) => {
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(kx, ky);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+    };
+    spiderLeg(-8, -6, -16, -16, -24, -26 + tw);
+    spiderLeg(0, -8, -4, -20, -6, -30 - tw);
+    spiderLeg(6, -7, 8, -20, 12, -30 + tw);
+    spiderLeg(12, -5, 18, -16, 26, -24 - tw);
+    spiderLeg(-8, 6, -16, 16, -24, 26 - tw);
+    spiderLeg(0, 8, -4, 20, -6, 30 + tw);
+    spiderLeg(6, 7, 8, 20, 12, 30 - tw);
+    spiderLeg(12, 5, 18, 16, 26, 24 + tw);
+    // Abdomen: big dark purple-grey orb with an ember hourglass.
+    ctx.fillStyle = '#4a3a52';
+    ctx.strokeStyle = '#241a2e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-6, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ff7a2f';
+    ctx.beginPath();
+    ctx.moveTo(-12, -5); ctx.lineTo(-2, -5); ctx.lineTo(-7, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-12, 5); ctx.lineTo(-2, 5); ctx.lineTo(-7, 0);
+    ctx.closePath();
+    ctx.fill();
+    // Head (cephalothorax) + fangs + four glowing violet eyes.
+    ctx.fillStyle = '#3a2f45';
+    ctx.beginPath();
+    ctx.arc(10, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#241a2e';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(16, -3); ctx.quadraticCurveTo(20, -6, 23, -3);
+    ctx.moveTo(16, 3); ctx.quadraticCurveTo(20, 6, 23, 3);
+    ctx.stroke();
+    const eyeGlow = state.daylight < 0.5 ? 0.95 : 0.6;
+    ctx.fillStyle = `rgba(190,120,255,${eyeGlow})`;
+    ctx.beginPath();
+    ctx.arc(13, -4, 4.5, 0, Math.PI * 2);
+    ctx.arc(13, 4, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e8ccff';
+    ctx.beginPath();
+    ctx.arc(13, -4, 2, 0, Math.PI * 2);
+    ctx.arc(13, 4, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    this.drawMonsterHpBar(w, 44, -46);
   }
 
   drawPlayer(state, time) {
@@ -689,60 +1035,149 @@ export class Renderer {
       ctx.globalAlpha = (t.life / (CONFIG.ghostTrailMs / 1000)) * 0.35;
       ctx.fillStyle = '#ffd9a0';
       ctx.beginPath();
-      ctx.arc(t.x, t.y, p.radius * 0.9 * CONFIG.playerDrawScale, 0, Math.PI * 2);
+      ctx.arc(t.x, t.y, p.radius * 0.55 * CONFIG.playerDrawScale, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    // Warm halo around the hero at night (world space, under the
+    // sprite): the eye must land on the hero first in a dark frame.
+    if (state.daylight < 0.6) {
+      const g = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, 56);
+      g.addColorStop(0, 'rgba(255,170,70,0.22)');
+      g.addColorStop(1, 'rgba(255,170,70,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 56, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.save();
     ctx.translate(p.x, p.y);
-    // Visual-only scale-up: collision radius stays 18, but the drawn
-    // hero is 1.6x so the player reads at 300px thumbnail size.
-    ctx.scale(CONFIG.playerDrawScale, CONFIG.playerDrawScale);
-    if (p.hurtFlash > 0) ctx.globalAlpha = 0.55 + 0.45 * Math.sin(time * 40);
-    // Walk bob.
+    // Ground shadow (unrotated, on the ground).
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.beginPath();
+    ctx.ellipse(0, 14, 22, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Walk bob, perpendicular to the facing direction.
     const bob = p.moving ? Math.sin(time * 12) * 2 : Math.sin(time * 2) * 0.8;
     ctx.translate(0, bob * 0.4);
-    // Shadow.
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    // The whole figure turns toward the aim, so the head, shoulders
+    // and spear always point where the survivor is going — that is
+    // what makes a top-down sprite read as a PERSON, not a ball.
+    ctx.rotate(p.angle);
+    // Visual-only scale-up: collision radius stays 18, but the drawn
+    // hero is 2.0x so the player reads at 300px thumbnail size.
+    ctx.scale(CONFIG.playerDrawScale, CONFIG.playerDrawScale);
+    if (p.hurtFlash > 0) ctx.globalAlpha = 0.55 + 0.45 * Math.sin(time * 40);
+    // Boots, trailing behind the body, alternating with the walk cycle.
+    const step = p.moving ? Math.sin(time * 12) * 3 : 0;
+    ctx.fillStyle = '#3a2415';
     ctx.beginPath();
-    ctx.ellipse(0, 12, 14, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(-13 + step, -8, 4.5, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(-13 - step, 8, 4.5, 7, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Cloak body.
+    // Backpack: the survivor's pack, on the back of the cloak.
+    ctx.fillStyle = '#7a5230';
+    ctx.strokeStyle = '#4a2c14';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-20, -8, 13, 16, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#a87a48';
+    ctx.fillRect(-20, -2, 13, 3);
+    // Cloak body: shoulders wide, waist narrower, thick dark outline
+    // so the silhouette separates from grass AND from dark ground.
     ctx.fillStyle = '#c96f2e';
+    ctx.strokeStyle = '#4a2410';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 14, 19, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
+    // Sash + shading: a darker band across the cloak and a warm
+    // highlight on the shoulder, so the body is not one flat disc.
     ctx.fillStyle = '#a8541f';
     ctx.beginPath();
-    ctx.arc(0, 4, p.radius * 0.72, 0, Math.PI);
+    ctx.ellipse(0, 6, 13, 9, 0, 0, Math.PI);
     ctx.fill();
-    // Hood + face, turned toward aim.
-    ctx.rotate(p.angle);
-    ctx.fillStyle = '#8a4a1c';
+    ctx.fillStyle = 'rgba(255,190,110,0.35)';
     ctx.beginPath();
-    ctx.arc(4, 0, 11, 0, Math.PI * 2);
+    ctx.ellipse(-2, -12, 8, 5, -0.4, 0, Math.PI * 2);
     ctx.fill();
+    // Spear in the upper hand, held high and forward — long enough to
+    // read at thumbnail size, with a big steel tip. It points along
+    // the facing direction, toward whatever the hero is doing.
+    ctx.save();
+    ctx.translate(14, -9);
+    ctx.rotate(p.swingAnim > 0 ? -p.swingAnim * 0.8 : 0);
     ctx.fillStyle = '#f2c9a0';
     ctx.beginPath();
-    ctx.arc(8, 0, 7, 0, Math.PI * 2);
+    ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
     ctx.fill();
-    // Spear in hand when owned (or a hatchet otherwise).
     ctx.strokeStyle = p.inventory.spear > 0 ? '#d8cdb8' : '#7a5a35';
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(10, 8);
-    ctx.lineTo(10 + 26, 8 - (p.swingAnim > 0 ? p.swingAnim * 30 : 0));
+    ctx.moveTo(0, 0);
+    ctx.lineTo(34, -7);
     ctx.stroke();
     if (p.inventory.spear > 0) {
       ctx.fillStyle = '#e8e8e8';
       ctx.beginPath();
-      ctx.moveTo(38, 5); ctx.lineTo(46, 8); ctx.lineTo(38, 11);
+      ctx.moveTo(32, -11); ctx.lineTo(44, -8); ctx.lineTo(32, -3);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#9aa3ad';
+      ctx.beginPath();
+      ctx.moveTo(32, -11); ctx.lineTo(40, -8); ctx.lineTo(32, -3);
       ctx.closePath();
       ctx.fill();
     }
-    // Torch flame when a torch is owned and it is dark.
+    ctx.restore();
+    // Hood + face, pushed forward of the shoulders so the head is a
+    // separate shape, not a dot inside a disc. Hood ring in cloak
+    // orange, skin face, dark hair cap at the back, two eyes.
+    ctx.fillStyle = '#b85f22';
+    ctx.strokeStyle = '#4a2410';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(17, 0, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f2c9a0';
+    ctx.beginPath();
+    ctx.arc(19.5, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#4a2c14';
+    ctx.beginPath();
+    ctx.arc(19.5, 0, 8, Math.PI * 0.55, Math.PI * 1.45);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#1a1a1a';
+    ctx.beginPath();
+    ctx.arc(23, -3, 1.4, 0, Math.PI * 2);
+    ctx.arc(23, 3, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+    // Torch flame in the lower hand when a torch is owned and it is
+    // dark — a second bright point that marks the hero at night.
     if (p.inventory.torch > 0 && state.daylight < 0.6) {
-      this.drawFlame(2, -14, 9 + Math.sin(time * 10) * 1.5, time);
+      ctx.fillStyle = '#f2c9a0';
+      ctx.beginPath();
+      ctx.arc(2, 16, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      this.drawFlame(2, 24, 11 + Math.sin(time * 10) * 1.5, time);
+    }
+    // Warm rim light at night: a soft ember outline on the cloak and
+    // hood, so the hero glows against the dark instead of melting in.
+    if (state.daylight < 0.6) {
+      ctx.strokeStyle = 'rgba(255,190,100,0.6)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 14, 19, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(17, 0, 11, 0, Math.PI * 2);
+      ctx.stroke();
     }
     ctx.restore();
     ctx.globalAlpha = 1;

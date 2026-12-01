@@ -22,12 +22,23 @@ export function makePlayer(x, y) {
   };
 }
 
-export function makeWolf(x, y, day) {
+export function makeWolf(x, y, day, kind = 'wolf') {
+  // One factory for every monster kind: each kind carries its own
+  // stats from CONFIG.monsters, so behaviour differs per kind.
+  const spec = CONFIG.monsters[kind] || CONFIG.monsters.wolf;
   return {
     x, y, vx: 0, vy: 0, angle: 0,
+    kind,
     radius: 16,
-    health: CONFIG.wolfHealth,
-    speed: CONFIG.wolfSpeed + CONFIG.wolfSpeedPerDay * (day - 1),
+    maxHealth: spec.health,
+    health: spec.health,
+    speed: spec.speed + spec.speedPerDay * (day - 1),
+    lungeRange: spec.lungeRange,
+    telegraphSec: spec.telegraphSec,
+    lungeSpeed: spec.lungeSpeed,
+    biteDamage: spec.biteDamage,
+    biteCooldownSec: spec.biteCooldownSec,
+    meatDrop: spec.meatDrop,
     state: 'stalk', // stalk -> telegraph -> lunge -> recover -> stalk
     stateTime: 0,
     stalkAngle: Math.random() * Math.PI * 2,
@@ -180,13 +191,27 @@ export function updateWolf(wolf, player, dt, firesLit, time) {
   }
 
   if (wolf.state === 'stalk') {
-    // Circle the player on a drifting orbit, closing slowly.
-    wolf.stalkAngle += wolf.orbitDir * 0.55 * dt;
-    wolf.orbitRadius = damp(wolf.orbitRadius, 150, 0.6, dt);
-    const tx = player.x + Math.cos(wolf.stalkAngle) * wolf.orbitRadius;
-    const ty = player.y + Math.sin(wolf.stalkAngle) * wolf.orbitRadius;
-    steerToward(wolf, tx, ty, wolf.speed * 0.55, dt);
-    if (d < CONFIG.wolfLungeRange && !inFirelight && wolf.stateTime > 1.2) {
+    if (wolf.kind === 'orc' || wolf.kind === 'skeleton') {
+      // Orcs and skeletons chase straight at the player — no orbit.
+      // The orc lumbers; the skeleton jerks side to side as it runs,
+      // a stiff, rattling gait.
+      steerToward(wolf, player.x, player.y, wolf.speed, dt);
+      if (wolf.kind === 'skeleton') {
+        const a = angleTo(wolf.x, wolf.y, player.x, player.y) + Math.PI / 2;
+        const wob = Math.sin(time * 7 + wolf.x * 0.1) * 30;
+        wolf.x += Math.cos(a) * wob * dt;
+        wolf.y += Math.sin(a) * wob * dt;
+      }
+    } else {
+      // Wolves and spiders circle the player on a drifting orbit,
+      // closing slowly.
+      wolf.stalkAngle += wolf.orbitDir * 0.55 * dt;
+      wolf.orbitRadius = damp(wolf.orbitRadius, 150, 0.6, dt);
+      const tx = player.x + Math.cos(wolf.stalkAngle) * wolf.orbitRadius;
+      const ty = player.y + Math.sin(wolf.stalkAngle) * wolf.orbitRadius;
+      steerToward(wolf, tx, ty, wolf.speed * 0.55, dt);
+    }
+    if (d < wolf.lungeRange && !inFirelight && wolf.stateTime > 1.2) {
       wolf.state = 'telegraph';
       wolf.stateTime = 0;
     }
@@ -197,7 +222,7 @@ export function updateWolf(wolf, player, dt, firesLit, time) {
     wolf.x += wolf.vx * dt;
     wolf.y += wolf.vy * dt;
     wolf.angle += angleDelta(wolf.angle, angleTo(wolf.x, wolf.y, player.x, player.y)) * Math.min(1, 10 * dt);
-    if (wolf.stateTime > CONFIG.wolfLungeTelegraphSec) {
+    if (wolf.stateTime > wolf.telegraphSec) {
       wolf.state = 'lunge';
       wolf.stateTime = 0;
       wolf.targetX = player.x;
@@ -206,7 +231,7 @@ export function updateWolf(wolf, player, dt, firesLit, time) {
   } else if (wolf.state === 'lunge') {
     const a = angleTo(wolf.x, wolf.y, wolf.targetX, wolf.targetY);
     const t = Math.min(1, wolf.stateTime / 0.45);
-    const sp = CONFIG.wolfLungeSpeed * (1 - easeInOutCubic(t) * 0.5);
+    const sp = wolf.lungeSpeed * (1 - easeInOutCubic(t) * 0.5);
     wolf.x += Math.cos(a) * sp * dt;
     wolf.y += Math.sin(a) * sp * dt;
     wolf.angle = a;

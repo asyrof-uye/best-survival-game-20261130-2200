@@ -85,6 +85,10 @@ export class Game {
     this.messageTimer = 0;
     this.hintTimer = 0;
     this.wolvesSlain = 0;
+    // Kill quests: one counter per monster kind, live in the HUD.
+    // Completing one heals +30 HP (a second wind); the win condition
+    // is unchanged (light the pyre, survive to dawn).
+    this.quests = CONFIG.quests.map((q) => ({ ...q, count: 0, done: false }));
     this.mealsCooked = 0;
     this.pyreLitAt = -1;
     this.craftOpen = false;
@@ -372,13 +376,13 @@ export class Game {
       const w = this.wolves[i];
       updateWolf(w, p, dt, litFires, this.time);
       if (dist(w.x, w.y, p.x, p.y) < 30 && w.state === 'lunge' && w.biteCooldown <= 0) {
-        w.biteCooldown = CONFIG.wolfBiteCooldownSec;
-        p.health -= CONFIG.wolfBiteDamage;
+        w.biteCooldown = w.biteCooldownSec;
+        p.health -= w.biteDamage;
         p.hurtFlash = 0.7;
         this.renderer.addShake(CONFIG.shakeOnBite);
         this.sounds.bite();
         spawnParticles(this.particles, p.x, p.y, '#e5484d', 12);
-        spawnFloatText(this.floatTexts, p.x, p.y - 30, `-${CONFIG.wolfBiteDamage} HP`, '#ff6b6b');
+        spawnFloatText(this.floatTexts, p.x, p.y - 30, `-${w.biteDamage} HP`, '#ff6b6b');
       }
       // Standing in firelight burns wolves.
       if (litFires.some((f) => dist(w.x, w.y, f.x, f.y) < CONFIG.campfireLightRadius * 0.8)) {
@@ -389,9 +393,12 @@ export class Game {
         this.wolvesSlain++;
         this.sounds.wolfDie();
         spawnParticles(this.particles, w.x, w.y, '#8a8f98', 16);
-        this.pickups.push({ x: w.x, y: w.y, kind: 'meat', n: CONFIG.wolfMeatDrop });
-        spawnFloatText(this.floatTexts, w.x, w.y - 24, 'Wolf driven off!', '#ffe9a8');
-        this.showMessage('Wolf driven off — it dropped meat. Cook it at a fire.', 3);
+        if (w.meatDrop > 0) {
+          this.pickups.push({ x: w.x, y: w.y, kind: 'meat', n: w.meatDrop });
+        }
+        const slainText = { wolf: 'Wolf driven off!', orc: 'Orc slain!', skeleton: 'Skeleton shattered!', spider: 'Spider squashed!' }[w.kind] || 'Monster slain!';
+        spawnFloatText(this.floatTexts, w.x, w.y - 24, slainText, '#ffe9a8');
+        this.onMonsterSlain(w);
       }
     }
 
@@ -593,7 +600,10 @@ export class Game {
   }
 
   spawnNightWolves() {
-    const count = CONFIG.wolvesPerNight[Math.min(this.day, CONFIG.wolvesPerNight.length - 1)];
+    // Night spawn mix per day: the same total as wolvesPerNight, but
+    // the kinds vary — wolves early, then skeletons, orcs, spiders.
+    const kinds = CONFIG.nightSpawns[Math.min(this.day, CONFIG.nightSpawns.length - 1)];
+    const count = kinds.length;
     const p = this.player;
     for (let i = 0; i < count; i++) {
       // Spawn at the island edge, off-screen, from a random direction —
@@ -601,9 +611,31 @@ export class Game {
       const a = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.8;
       const spot = clampToIsland(this.world,
         p.x + Math.cos(a) * 620, p.y + Math.sin(a) * 620, 30);
-      this.wolves.push(makeWolf(spot.x, spot.y, this.day));
+      this.wolves.push(makeWolf(spot.x, spot.y, this.day, kinds[i]));
     }
     if (count > 0) this.sounds.growl();
+  }
+
+  // A monster died: count it toward its kill quest. Finishing a quest
+  // heals +30 HP (a second wind) and shows it in the HUD — the win
+  // condition (light the pyre) never changes.
+  onMonsterSlain(w) {
+    const q = this.quests.find((qq) => qq.kind === w.kind);
+    if (!q) return;
+    if (q.done) return;
+    q.count++;
+    if (w.meatDrop > 0) {
+      this.showMessage(`${q.label} slain — it dropped meat. Cook it at a fire.`, 3);
+    }
+    if (q.count >= q.target) {
+      q.done = true;
+      const p = this.player;
+      p.health = clamp(p.health + CONFIG.questRewardHp, 0, CONFIG.playerMaxHealth);
+      this.sounds.dawnChime();
+      spawnFloatText(this.floatTexts, p.x, p.y - 30, `Quest complete! +${CONFIG.questRewardHp} HP`, '#a8e6a1');
+      this.showMessage(`Quest complete: ${q.label} — second wind, +${CONFIG.questRewardHp} HP!`, 4);
+    }
+    this.updateHud(true);
   }
 
   winGame() {
@@ -614,7 +646,7 @@ export class Game {
     $('end-stats').textContent =
       `You survived ${this.day} day${this.day > 1 ? 's' : ''} on the Ember Isle — ` +
       `${this.stats.gathered} resources gathered, ${this.stats.crafted} things crafted, ` +
-      `${this.wolvesSlain} wolves driven off, ${this.mealsCooked} meals cooked. The skiff saw your pyre.`;
+      `${this.wolvesSlain} monsters slain, ${this.mealsCooked} meals cooked. The skiff saw your pyre.`;
     $('end-screen').classList.remove('hidden');
   }
 
@@ -625,7 +657,7 @@ export class Game {
     $('end-title').textContent = 'THE ISLE CLAIMS YOU';
     $('end-stats').textContent =
       `You lasted ${this.day} day${this.day > 1 ? 's' : ''} — ${this.stats.gathered} resources gathered, ` +
-      `${this.wolvesSlain} wolves driven off. Press R to try again.`;
+      `${this.wolvesSlain} monsters slain. Press R to try again.`;
     $('end-screen').classList.remove('hidden');
   }
 
@@ -678,6 +710,19 @@ export class Game {
     if (bar.dataset.html !== html) {
       bar.innerHTML = html;
       bar.dataset.html = html;
+    }
+    // Quest tracker: live kill counters per monster kind. Re-rendered
+    // only when the text changes, like the inventory bar.
+    const qlist = $('quest-list');
+    const qcolors = { wolf: '#8a8f98', orc: '#6a8f5f', skeleton: '#e8e4d8', spider: '#8a6aa8' };
+    let qhtml = '';
+    for (const q of this.quests) {
+      qhtml += `<div class="quest-row${q.done ? ' done' : ''}"><span class="quest-dot" style="background:${qcolors[q.kind] || '#888'}"></span>` +
+        `Slay ${q.target} ${q.label} <b>(${q.count}/${q.target})</b>${q.done ? ' ✓' : ''}</div>`;
+    }
+    if (qlist.dataset.html !== qhtml) {
+      qlist.innerHTML = qhtml;
+      qlist.dataset.html = qhtml;
     }
     // Sun/moon dial.
     const dial = $('hud-dial');

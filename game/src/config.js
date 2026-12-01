@@ -17,8 +17,8 @@ export const CONFIG = {
 
   // Player
   playerRadius: 18, // collision radius — NEVER change the draw scale here
-  playerDrawScale: 1.6, // visual-only sprite scale (thumbnail readability)
-  wolfDrawScale: 1.35, // visual-only wolf scale (collision radius stays 16)
+  playerDrawScale: 2.0, // visual-only sprite scale (thumbnail readability) — fix 3: hero must read as a person at 300px
+  wolfDrawScale: 1.9, // visual-only wolf scale (collision radius stays 16) — fix 3: wolves must read as animals, not pebbles
   playerSpeed: 175,
   playerDashSpeed: 540,
   playerDashTimeSec: 0.16,
@@ -85,8 +85,9 @@ export const CONFIG = {
   mealHunger: 42,
   meatHungerRaw: 6,
 
-  // Wolves — escalation per day
-  wolvesPerNight: [0, 1, 2, 3, 4, 5], // index = day number
+  // Wolves — escalation per day (kept as the wolf's own stats; the
+  // full monster table below holds every kind).
+  wolvesPerNight: [0, 1, 2, 3, 4, 5], // index = day number (totals; see nightSpawns for the mix)
   wolfSpeed: 132,
   wolfSpeedPerDay: 9,
   wolfHealth: 60,
@@ -96,6 +97,35 @@ export const CONFIG = {
   wolfLungeTelegraphSec: 0.55,
   wolfFearOfFireRadius: 150, // wolves will not enter this radius of a lit fire
   wolfMeatDrop: 2,
+
+  // Monsters — every kind has its own silhouette, colour, HP, speed
+  // and behaviour, so each reads instantly at thumbnail size:
+  // wolf = fast + lunge, orc = slow + heavy smash, skeleton = fast
+  // fragile swarmer, spider = slow orbit + long-telegraph lunge.
+  monsters: {
+    wolf: { health: 60, speed: 132, speedPerDay: 9, lungeRange: 150, telegraphSec: 0.55, lungeSpeed: 330, biteDamage: 9, biteCooldownSec: 1.1, meatDrop: 2, drawScale: 1.9 },
+    orc: { health: 140, speed: 85, speedPerDay: 4, lungeRange: 110, telegraphSec: 0.8, lungeSpeed: 180, biteDamage: 18, biteCooldownSec: 1.6, meatDrop: 3, drawScale: 1.9 },
+    skeleton: { health: 35, speed: 125, speedPerDay: 4, lungeRange: 130, telegraphSec: 0.35, lungeSpeed: 300, biteDamage: 6, biteCooldownSec: 0.7, meatDrop: 0, drawScale: 1.9 },
+    spider: { health: 80, speed: 100, speedPerDay: 4, lungeRange: 170, telegraphSec: 0.85, lungeSpeed: 300, biteDamage: 12, biteCooldownSec: 1.3, meatDrop: 2, drawScale: 1.9 },
+  },
+  // Night spawn mix per day (index = day). Totals match wolvesPerNight.
+  nightSpawns: [
+    [],
+    ['wolf'],
+    ['wolf', 'wolf'],
+    ['wolf', 'wolf', 'skeleton'],
+    ['wolf', 'orc', 'skeleton', 'wolf'],
+    ['wolf', 'orc', 'skeleton', 'skeleton', 'spider'],
+  ],
+  // Kill quests: slay N of a kind for a +30 HP second wind. The win
+  // condition is unchanged (light the pyre, survive to dawn).
+  quests: [
+    { kind: 'wolf', target: 5, label: 'Ash Wolves' },
+    { kind: 'orc', target: 3, label: 'Orcs' },
+    { kind: 'skeleton', target: 2, label: 'Skeletons' },
+    { kind: 'spider', target: 2, label: 'Ash Spiders' },
+  ],
+  questRewardHp: 30,
 
   // Weather
   rainChancePerDayFrom: 3, // rain squalls from day 3 on

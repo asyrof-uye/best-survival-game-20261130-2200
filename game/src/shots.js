@@ -39,6 +39,21 @@ function spawnWolvesAround(game, count, radius) {
   }
 }
 
+// One monster of a chosen kind, at a chosen angle + radius around the
+// player, facing the player, on a deterministic orbit. Used by the
+// staged shots so each frame shows a readable mix of kinds.
+function spawnMonsterAt(game, kind, angleRad, radius) {
+  const p = game.player;
+  const spot = landSpot(game, p.x + Math.cos(angleRad) * radius, p.y + Math.sin(angleRad) * radius);
+  const m = makeWolf(spot.x, spot.y, game.day, kind);
+  m.stalkAngle = angleRad;
+  m.orbitDir = 1;
+  m.orbitRadius = 150;
+  m.angle = Math.atan2(p.y - m.y, p.x - m.x);
+  game.wolves.push(m);
+  return m;
+}
+
 // An inland tree with grass under it — never a beach-edge tree.
 // Fix 2: pick the tree with the MOST neighbours in 320px, not the one
 // closest to the island centre — the day cover should sit in a dense
@@ -81,6 +96,12 @@ export function applyShot(game, name) {
   game.state = 'playing';
   document.getElementById('title-screen').classList.add('hidden');
   document.getElementById('end-screen').classList.add('hidden');
+  // Where the hero aims: the player turns toward the mouse, and the
+  // driver never moves it (it sits at screen 0,0), so staging sets
+  // the mouse to the shot's subject AFTER the camera is centred —
+  // otherwise every hero faces the top-left corner instead of the
+  // tree / fire / pyre they are looking at.
+  let aimTarget = null;
 
   if (name === 'day') {
     setCycle(game, 1, false, 0.3);
@@ -92,11 +113,26 @@ export function applyShot(game, name) {
     p.x = spot.x;
     p.y = spot.y;
     tree.hp = 1;
+    // Fix 3: the hero faces the tree he is chopping — spear toward the
+    // trunk, head toward the work — so the shot reads as GATHERING.
+    p.angle = Math.atan2(tree.y - p.y, tree.x - p.x);
+    aimTarget = { x: tree.x, y: tree.y };
     buildCampfireAt(game, p.x + 130, p.y + 70, false, 0);
-    // Wolf closer than v1 (330) so it is inside the frame and readable,
-    // not a dark blob on the far treeline.
+    // Wolf at 320px on a WIDE orbit (300) with its telegraph held back
+    // (stateTime -5): in the first pass it lunged onto the hero during
+    // the live 2.5s and the two big sprites merged into one unreadable
+    // pile. Now it circles at ~180px — a wolf watching, clearly apart.
     spawnWolvesAround(game, 1, 250);
-    game.wolves[0].state = 'stalk';
+    const w0 = game.wolves[0];
+    const wa = -2.4;
+    const wspot = landSpot(game, p.x + Math.cos(wa) * 320, p.y + Math.sin(wa) * 320);
+    w0.x = wspot.x;
+    w0.y = wspot.y;
+    w0.state = 'stalk';
+    w0.stateTime = -5;
+    w0.stalkAngle = Math.atan2(p.y - w0.y, p.x - w0.x);
+    w0.orbitRadius = 300;
+    w0.angle = w0.stalkAngle;
     game.showMessage('Day 1 — chop wood, gather stone, build a fire before dark.', 8);
   } else if (name === 'night') {
     setCycle(game, 2, true, 0.35);
@@ -109,10 +145,26 @@ export function applyShot(game, name) {
     p.health = 82;
     p.hunger = 61;
     p.warmth = 88;
-    // Wolves closer than v1 (215) so all three sit inside the fire's
-    // light pool and read as a threat, not as dark smudges.
-    spawnWolvesAround(game, 3, 165);
-    game.wolves.forEach((w, i) => { w.state = i === 0 ? 'telegraph' : 'stalk'; w.stateTime = 0.4; });
+    // Fix 3: the hero faces the fire — and the pack beyond it — so the
+    // shot reads as a CONFRONTATION: survivor, firelight, wolves.
+    p.angle = Math.atan2(fire.y - p.y, fire.x - p.x);
+    aimTarget = { x: fire.x, y: fire.y };
+    // Fix 3 (monster mix): the pack is a wolf pair closing in low plus
+    // a big green orc lumbering in from the treeline — two silhouettes,
+    // two colours, one threat. The wolves circle at ~156px with their
+    // telegraph held back (stateTime -5): in the first pass they lunged
+    // onto the hero and piled up on him. Their start angles are chosen
+    // so the +0.55 rad/s orbit drift lands them FLANKING the hero
+    // (left + right) at screenshot time — in the first pass both ended
+    // below the hero and one was half-clipped by the bottom HUD bar.
+    // The orc starts far (380) so it is mid-approach at screenshot
+    // time, not on top of the hero.
+    const nw1 = spawnMonsterAt(game, 'wolf', -1.4, 170);
+    nw1.state = 'stalk'; nw1.stateTime = -5; nw1.orbitRadius = 175;
+    const nw2 = spawnMonsterAt(game, 'wolf', 1.77, 170);
+    nw2.state = 'stalk'; nw2.stateTime = -5; nw2.orbitRadius = 175;
+    const no1 = spawnMonsterAt(game, 'orc', 4.4, 380);
+    no1.state = 'stalk'; no1.stateTime = -5;
     game.showMessage('Night 2 — the ash wolves are hunting. Stay near the fire!', 8);
   } else if (name === 'craft') {
     setCycle(game, 3, false, 0.88); // late dusk, sky turning ember
@@ -130,6 +182,7 @@ export function applyShot(game, name) {
     p.x = centre.x - 40;
     p.y = centre.y;
     p.angle = 0;
+    aimTarget = { x: centre.x + 125, y: centre.y - 30 };
     game.structures.push({ kind: 'pyre', x: centre.x + 125, y: centre.y - 30, lit: false });
     buildCampfireAt(game, centre.x - 200, centre.y + 70, true, 55);
     p.health = 94;
@@ -156,8 +209,24 @@ export function applyShot(game, name) {
     game.lightningFlash = 0.9;
     game.lightningTimer = 2.45;
     game.pickups.push({ x: p.x + 70, y: p.y + 30, kind: 'meat', n: 2 });
-    // Wolves closer than v1 (250) so both are in frame by the pond.
-    spawnWolvesAround(game, 2, 190);
+    // Fix 3: the hero faces the fire, and the storm brings a MIXED pack
+    // closing in through the rain — a skeleton rattling in from the
+    // lower right (open grass, so it is visible), an orc lumbering
+    // down from the treeline, a wolf circling low. Three silhouettes,
+    // three colours, one storm. All three keep their telegraph held
+    // back (stateTime -5): in the first pass they converged onto the
+    // hero and piled up on him — the skeleton was not visible at all
+    // (it chased through the forest and ended up behind a pine). The
+    // staged skeleton also walks in slowly (speed 60) so it ends its
+    // approach clearly apart in the open, not on top of the hero.
+    p.angle = Math.atan2(90, -160);
+    aimTarget = { x: p.x - 160, y: p.y + 90 };
+    const ss1 = spawnMonsterAt(game, 'skeleton', 1.2, 300);
+    ss1.state = 'stalk'; ss1.stateTime = -5; ss1.speed = 60;
+    const so1 = spawnMonsterAt(game, 'orc', 5.6, 380);
+    so1.state = 'stalk'; so1.stateTime = -5;
+    const sw1 = spawnMonsterAt(game, 'wolf', 0.9, 190);
+    sw1.state = 'stalk'; sw1.stateTime = -5; sw1.orbitRadius = 175;
     p.health = 68;
     p.hunger = 52;
     p.warmth = 71;
@@ -166,6 +235,12 @@ export function applyShot(game, name) {
     return false;
   }
   game.centerCamera(true);
+  // Aim the mouse at the shot's subject so the hero keeps facing it
+  // (the player turns toward the mouse every frame).
+  if (aimTarget) {
+    game.input.mouseX = aimTarget.x - game.camera.x;
+    game.input.mouseY = aimTarget.y - game.camera.y;
+  }
   game.updateHud(true);
   return true;
 }
