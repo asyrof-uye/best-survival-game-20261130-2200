@@ -152,30 +152,39 @@ export function buildTerrain(world) {
   const lm = world.landmarks;
   // Dead tree (forest): a tall bare trunk + three bare branches, no
   // leaves at all — it reads as dead from any angle.
+  // Fix 7: the old trunk was 70 units tall — SHORTER than the 114-unit
+  // hero, so the "big dead tree" landmark read as a stick. Built in a
+  // sub-group at 3.5x: ~245 units tall, 2.1x the hero, a real landmark.
   {
     const gy = groundHeightAt(world, lm.deadTree.x, lm.deadTree.y);
+    const dead = new THREE.Group();
+    dead.position.set(lm.deadTree.x, gy, lm.deadTree.y);
+    dead.scale.setScalar(3.5);
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(4, 7, 70, 8), MAT.woodDark);
-    trunk.position.set(lm.deadTree.x, gy + 35, lm.deadTree.y);
+    trunk.position.set(0, 35, 0);
     trunk.castShadow = true; trunk.receiveShadow = true;
-    group.add(trunk);
+    dead.add(trunk);
     for (let k = 0; k < 3; k++) {
       const a = (k / 3) * Math.PI * 2 + 0.5;
       const br = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.4, 26, 6), MAT.woodDark);
-      br.position.set(lm.deadTree.x + Math.cos(a) * 10, gy + 62, lm.deadTree.y + Math.sin(a) * 10);
+      br.position.set(Math.cos(a) * 10, 62, Math.sin(a) * 10);
       br.rotation.z = Math.cos(a) * 0.9;
       br.rotation.x = -Math.sin(a) * 0.9;
       br.castShadow = true;
-      group.add(br);
+      dead.add(br);
     }
+    group.add(dead);
   }
   // Stone circle (hill): eight standing stones in a ring.
+  // Fix 7: the old stones stood ~20 units tall — garden ornaments next
+  // to a 114-unit hero. Now ~115 units (hero height), ring radius 80.
   {
     const gy = groundHeightAt(world, lm.stoneCircle.x, lm.stoneCircle.y);
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2;
       const st = new THREE.Mesh(new THREE.DodecahedronGeometry(7, 0), MAT.rock);
-      st.position.set(lm.stoneCircle.x + Math.cos(a) * 42, gy + 7, lm.stoneCircle.y + Math.sin(a) * 42);
-      st.scale.set(1, 1.9, 1);
+      st.position.set(lm.stoneCircle.x + Math.cos(a) * 80, gy + 50, lm.stoneCircle.y + Math.sin(a) * 80);
+      st.scale.set(5, 9.5, 5);
       st.rotation.y = a;
       st.castShadow = true; st.receiveShadow = true;
       group.add(st);
@@ -183,36 +192,41 @@ export function buildTerrain(world) {
   }
   // Volcanic vent (ash field): a dark cone with an ember ring at its
   // base; the smoke itself is particles spawned by game.js.
+  // Fix 7: the old cone was 34 units tall — a molehill. Now 80 tall,
+  // a hill the pyre sits beside.
   {
     const gy = groundHeightAt(world, lm.vent.x, lm.vent.y);
     const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(30, 34, 10),
+      new THREE.ConeGeometry(70, 80, 10),
       new THREE.MeshStandardMaterial({ color: 0x2a2422, roughness: 1 }),
     );
-    cone.position.set(lm.vent.x, gy + 17, lm.vent.y);
+    cone.position.set(lm.vent.x, gy + 40, lm.vent.y);
     cone.castShadow = true; cone.receiveShadow = true;
     group.add(cone);
     const ember = new THREE.Mesh(
-      new THREE.RingGeometry(26, 34, 20).rotateX(-Math.PI / 2),
+      new THREE.RingGeometry(60, 80, 20).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0xff7010, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
     );
     ember.position.set(lm.vent.x, gy + 1, lm.vent.y);
     group.add(ember);
   }
   // Old pier (south beach): six weathered planks reaching into the sea.
+  // Fix 7: the old deck was 34 units wide — narrower than the hero is
+  // tall — and the posts were 16-unit ankle stubs. Deck 60 wide, posts
+  // 60 tall: a pier you could actually walk.
   {
     for (let k = 0; k < 6; k++) {
       const px = lm.pier.x + (k - 2.5) * 0; // single-file pier, south
       const py = lm.pier.y + k * 22;
-      const plank = new THREE.Mesh(new THREE.BoxGeometry(34, 3, 18), MAT.woodDark);
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(60, 3, 18), MAT.woodDark);
       plank.position.set(px, 7, py);
       plank.castShadow = true; plank.receiveShadow = true;
       group.add(plank);
     }
     // Two posts at the pier's end, in the water.
-    for (const dx of [-14, 14]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 16, 6), MAT.woodDark);
-      post.position.set(lm.pier.x + dx, 8, lm.pier.y + 5 * 22);
+    for (const dx of [-24, 24]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.4, 60, 6), MAT.woodDark);
+      post.position.set(lm.pier.x + dx, 30, lm.pier.y + 5 * 22);
       post.castShadow = true;
       group.add(post);
     }
@@ -235,6 +249,16 @@ export function buildTerrain(world) {
   // the crown is asymmetric) and per-instance colour variation (three
   // greens, seeded), so no two trees match. The crown + high cone
   // also sway gently in syncSway(); the trunk + low cone stay put.
+  // Fix 7 (SCALE — user 19:38 WIB: "Karakter sama pohonnya masa
+  // besar karakternya"): the hero is ~114 world units tall (52 at
+  // scale 1 x playerDrawScale 2.2) but a tree was only ~47.5 x t.s
+  // ≈ 50 units — the hero TOWERED over the pines. Trees now render
+  // at TREE_SCALE x their node scale: ~285 units tall on average,
+  // 2.5x the hero. A pine is a TREE again, not a shrub. The scale
+  // is visual-only: node positions, hp, yields and chop ranges in
+  // world.js / game.js never see it (placeTree takes the scale, so
+  // syncNodes' zero-scale chop still works).
+  const TREE_SCALE = 6;
   const treeGeo = {
     trunk: new THREE.CylinderGeometry(3.2, 4.2, 16, 8),
     low: new THREE.ConeGeometry(11, 20, 8),
@@ -254,14 +278,15 @@ export function buildTerrain(world) {
   const treeTints = [new THREE.Color(0xffffff), new THREE.Color(0xd8e8c8), new THREE.Color(0xc0d8b0)];
   const placeTree = (t, i, scale) => {
     const gy = groundHeightAt(world, t.x, t.y);
-    setInstance(treeMesh.trunk, i, t.x, gy + 8 * scale, t.y, t.rot, scale, scale, scale);
-    setInstance(treeMesh.low, i, t.x, gy + 22 * scale, t.y, t.rot, scale, scale, scale);
-    setInstance(treeMesh.high, i, t.x, gy + 34 * scale, t.y, t.rot, scale, scale, scale);
+    const vs = scale * TREE_SCALE; // fix 7: visual tree scale
+    setInstance(treeMesh.trunk, i, t.x, gy + 8 * vs, t.y, t.rot, vs, vs, vs);
+    setInstance(treeMesh.low, i, t.x, gy + 22 * vs, t.y, t.rot, vs, vs, vs);
+    setInstance(treeMesh.high, i, t.x, gy + 34 * vs, t.y, t.rot, vs, vs, vs);
     // Crown ball: offset to one side (+X, rotated by the tree's own
     // rot) so the silhouette is asymmetric, never a centred lollipop.
-    const cox = Math.cos(t.rot) * 3 * scale;
-    const coz = Math.sin(t.rot) * 3 * scale;
-    setInstance(treeMesh.crown, i, t.x + cox, gy + 42 * scale, t.y + coz, t.rot, scale, scale * 0.85, scale);
+    const cox = Math.cos(t.rot) * 3 * vs;
+    const coz = Math.sin(t.rot) * 3 * vs;
+    setInstance(treeMesh.crown, i, t.x + cox, gy + 42 * vs, t.y + coz, t.rot, vs, vs * 0.85, vs);
   };
   world.trees.forEach((t, i) => {
     placeTree(t, i, t.s);
@@ -275,37 +300,105 @@ export function buildTerrain(world) {
   treeMesh.crown.instanceColor.needsUpdate = true;
   group.add(treeMesh.trunk, treeMesh.low, treeMesh.high, treeMesh.crown);
 
+  // Fix 7b (OCCLUSION — found in the fix-7 screenshot audit): at
+  // TREE_SCALE 6 a pine is ~285 units tall, and at the 45° camera a
+  // canopy south of the hero projects straight over him — in the
+  // night and craft shots the hero was COMPLETELY hidden behind one
+  // tree (only his bow peeked out). Trees are InstancedMesh (shared
+  // materials), so per-tree opacity is impossible; instead a tree
+  // whose canopy disc covers the hero (or a nearby monster) shrinks
+  // away — its instance scale lerps to 0.12, so it reads as a sapling
+  // that ducks out of the way, never a ghost — and grows back when
+  // it no longer covers anyone. The lerp runs on the WALL clock, so
+  // it still converges on a loaded host where game dt is clamped.
+  // Chopped trees stay 0: syncNodes owns their scale and both loops
+  // below skip hp 0.
+  const treeFade = new Float32Array(world.trees.length).fill(1);
+  let lastFadeWall = 0;
+  function fadeTrees(project, camX, camZ, focuses) {
+    const now = Date.now();
+    const wallDt = lastFadeWall ? Math.min(0.1, (now - lastFadeWall) / 1000) : 0.1;
+    lastFadeWall = now;
+    const k = 1 - Math.exp(-6 * wallDt); // ~0.5s wall to shrink away
+    // Screen-space discs for each focus (hero + nearby monsters).
+    const discs = [];
+    for (const f of focuses) {
+      const top = project(f.x, f.gy + f.topY, f.y);
+      const bot = project(f.x, f.gy, f.y);
+      if (!top || !bot) continue;
+      discs.push({
+        cx: (top.sx + bot.sx) / 2, cy: (top.sy + bot.sy) / 2,
+        r: Math.abs(top.sy - bot.sy) / 2,
+        depth: Math.hypot(f.x - camX, f.y - camZ),
+      });
+    }
+    if (!discs.length) return;
+    world.trees.forEach((t, i) => {
+      if (t.hp <= 0) return;
+      const vs = t.s * TREE_SCALE;
+      const gy = groundHeightAt(world, t.x, t.y);
+      const depth = Math.hypot(t.x - camX, t.y - camZ);
+      let target = 1;
+      const c = project(t.x, gy + 30 * vs, t.y); // mid-canopy centre
+      if (c) {
+        // Widest canopy radius, measured at the low-cone base.
+        const e = project(t.x + 11 * vs, gy + 12 * vs, t.y);
+        const r = e ? Math.hypot(e.sx - c.sx, e.sy - c.sy) : 0;
+        for (const d of discs) {
+          // Only a tree CLOSER to the camera than the focus can hide it.
+          if (depth < d.depth && Math.hypot(c.sx - d.cx, c.sy - d.cy) < r + d.r * 0.6) { target = 0.12; break; }
+        }
+      }
+      treeFade[i] += (target - treeFade[i]) * k;
+    });
+  }
+
   // --- rocks: grey dodecahedrons ---
+  // Fix 7: the old rocks stood ~13 units tall — pebbles next to a
+  // 114-unit hero. At 3x (~40 units, waist height) they read as
+  // boulders you gather stone from. Visual only: node positions, hp
+  // and yields are unchanged.
+  const ROCK_SCALE = 3;
   const rockMesh = instanced(new THREE.DodecahedronGeometry(9, 0), MAT.rock, world.rocks.length, { shadow: true });
   const placeRock = (r, i, scale) => {
     const gy = groundHeightAt(world, r.x, r.y);
-    setInstance(rockMesh, i, r.x, gy + 4 * scale, r.y, r.rot, scale, scale * 0.75, scale);
+    const vs = scale * ROCK_SCALE;
+    setInstance(rockMesh, i, r.x, gy + 4 * vs, r.y, r.rot, vs, vs * 0.75, vs);
   };
   world.rocks.forEach((r, i) => placeRock(r, i, r.s));
   group.add(rockMesh);
 
   // --- bushes: squashed spheres + red berries on top ---
+  // Fix 7: the old bush was ~13 units tall — an ankle shrub. At 3.5x
+  // (~45 units, waist height) it reads as a berry bush you pick from.
+  const BUSH_SCALE = 3.5;
   const bushMesh = instanced(new THREE.SphereGeometry(9, 10, 8), MAT.leafDark, world.bushes.length, { shadow: true });
   const berryMesh = instanced(new THREE.SphereGeometry(1.8, 8, 6), new THREE.MeshStandardMaterial({ color: 0xe5484d, roughness: 0.6 }), world.bushes.length * 5);
   const placeBush = (b, i, show) => {
     const gy = groundHeightAt(world, b.x, b.y);
-    setInstance(bushMesh, i, b.x, gy + 5 * b.s, b.y, 0, b.s, b.s * 0.7, b.s);
+    const vs = b.s * BUSH_SCALE;
+    setInstance(bushMesh, i, b.x, gy + 5 * vs, b.y, 0, vs, vs * 0.7, vs);
     for (let k = 0; k < 5; k++) {
       const a = (k / 5) * Math.PI * 2 + 0.6;
-      const s = show ? 1 : 0;
-      setInstance(berryMesh, i * 5 + k, b.x + Math.cos(a) * 6.5 * b.s, gy + (7 + (k % 2) * 3) * b.s, b.y + Math.sin(a) * 6.5 * b.s, 0, s, s, s);
+      const s = show ? vs : 0;
+      setInstance(berryMesh, i * 5 + k, b.x + Math.cos(a) * 6.5 * vs, gy + (7 + (k % 2) * 3) * vs, b.y + Math.sin(a) * 6.5 * vs, 0, s, s, s);
     }
   };
   world.bushes.forEach((b, i) => placeBush(b, i, b.berries > 0));
   group.add(bushMesh, berryMesh);
 
   // --- fiber tufts: 3 pale cones per tuft ---
+  // Fix 7: the old tufts were 10 units tall — ankle grass next to a
+  // 114-unit hero. At 3x (~30 units, knee-high) they read as the tall
+  // grass you cut fiber from.
+  const FIBER_SCALE = 3;
   const fiberMesh = instanced(new THREE.ConeGeometry(2.5, 10, 6), new THREE.MeshStandardMaterial({ color: 0xc9d47a, roughness: 0.9 }), world.fiberTufts.length * 3);
   const placeFiber = (f, i, scale) => {
     const gy = groundHeightAt(world, f.x, f.y);
+    const vs = scale * FIBER_SCALE;
     for (let k = 0; k < 3; k++) {
       const a = (k / 3) * Math.PI * 2 + f.rot;
-      setInstance(fiberMesh, i * 3 + k, f.x + Math.cos(a) * 3, gy + 5 * scale, f.y + Math.sin(a) * 3, a, scale, scale, scale);
+      setInstance(fiberMesh, i * 3 + k, f.x + Math.cos(a) * 3 * vs, gy + 5 * vs, f.y + Math.sin(a) * 3 * vs, a, vs, vs, vs);
     }
   };
   world.fiberTufts.forEach((f, i) => placeFiber(f, i, f.s));
@@ -330,13 +423,20 @@ export function buildTerrain(world) {
   group.add(grassTuftMesh);
 
   // --- decor: flowers, mushrooms, driftwood, pebbles, shells ---
+  // Fix 7: flowers (~9 units) and mushrooms (~9 units) were invisible
+  // specks next to a 114-unit hero; driftwood (16 long) read as a
+  // twig. Flowers 2x, mushrooms 2.5x, driftwood 2.5x — they read as
+  // props now. Pebbles + shells stay small: they ARE small things.
+  const FLOWER_SCALE = 2;
+  const MUSH_SCALE = 2.5;
+  const DRIFT_SCALE = 2.5;
   const flowerColors = [0xe86a9a, 0xf2c14e, 0xffffff, 0xff8a4a, 0xc080ff];
   const flowerStem = instanced(new THREE.CylinderGeometry(0.5, 0.5, 6, 5), MAT.leafDark, world.flowers.length);
   const flowerHead = instanced(new THREE.SphereGeometry(2.2, 8, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 }), world.flowers.length);
   world.flowers.forEach((f, i) => {
     const gy = groundHeightAt(world, f.x, f.y);
-    setInstance(flowerStem, i, f.x, gy + 3, f.y, 0, 1, 1, 1);
-    setInstance(flowerHead, i, f.x, gy + 7, f.y, 0, 1, 1, 1);
+    setInstance(flowerStem, i, f.x, gy + 3 * FLOWER_SCALE, f.y, 0, FLOWER_SCALE, FLOWER_SCALE, FLOWER_SCALE);
+    setInstance(flowerHead, i, f.x, gy + 7 * FLOWER_SCALE, f.y, 0, FLOWER_SCALE, FLOWER_SCALE, FLOWER_SCALE);
     flowerHead.setColorAt(i, new THREE.Color(flowerColors[Math.floor(f.hue * flowerColors.length) % flowerColors.length]));
   });
   flowerHead.instanceColor.needsUpdate = true;
@@ -346,8 +446,9 @@ export function buildTerrain(world) {
   const mushCap = instanced(new THREE.SphereGeometry(3.4, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xc23a2e, roughness: 0.8 }), world.mushrooms.length);
   world.mushrooms.forEach((m, i) => {
     const gy = groundHeightAt(world, m.x, m.y);
-    setInstance(mushStem, i, m.x, gy + 2.5 * m.s, m.y, 0, m.s, m.s, m.s);
-    setInstance(mushCap, i, m.x, gy + 5 * m.s, m.y, m.rot, m.s, m.s, m.s);
+    const vs = m.s * MUSH_SCALE;
+    setInstance(mushStem, i, m.x, gy + 2.5 * vs, m.y, 0, vs, vs, vs);
+    setInstance(mushCap, i, m.x, gy + 5 * vs, m.y, m.rot, vs, vs, vs);
   });
   group.add(mushStem, mushCap);
 
@@ -356,8 +457,8 @@ export function buildTerrain(world) {
     const gy = groundHeightAt(world, d.x, d.y);
     _e.set(Math.PI / 2 - 0.15, d.rot, 0);
     _q.setFromEuler(_e);
-    _p.set(d.x, gy + 1.5, d.y);
-    _s.set(d.s, d.s, d.s);
+    _p.set(d.x, gy + 1.5 * DRIFT_SCALE, d.y);
+    _s.set(d.s * DRIFT_SCALE, d.s * DRIFT_SCALE, d.s * DRIFT_SCALE);
     _m.compose(_p, _q, _s);
     driftMesh.setMatrixAt(i, _m);
   });
@@ -455,16 +556,25 @@ export function buildTerrain(world) {
   }
   function syncSway(time) {
     // Tree crowns drift in the wind (high cone + crown ball only).
+    // Fix 7b: ALL four parts are re-placed here (trunk + low cone
+    // included) because fadeTrees() shrinks occluding trees — the
+    // low cone is a big occluder too, so scaling only the top would
+    // leave the hero hidden behind the cone.
     world.trees.forEach((t, i) => {
       if (t.hp <= 0) return;
       const gy = groundHeightAt(world, t.x, t.y);
-      const ox = Math.sin(time * 0.8 + t.sway) * 1.3 * t.s;
-      const oz = Math.cos(time * 0.7 + t.sway) * 0.9 * t.s;
-      setInstance(treeMesh.high, i, t.x + ox, gy + 34 * t.s, t.y + oz, t.rot, t.s, t.s, t.s);
-      const cox = Math.cos(t.rot) * 3 * t.s;
-      const coz = Math.sin(t.rot) * 3 * t.s;
-      setInstance(treeMesh.crown, i, t.x + cox + ox, gy + 42 * t.s, t.y + coz + oz, t.rot, t.s, t.s * 0.85, t.s);
+      const vs = t.s * TREE_SCALE * treeFade[i]; // fix 7b: occluders shrink
+      const ox = Math.sin(time * 0.8 + t.sway) * 1.3 * vs;
+      const oz = Math.cos(time * 0.7 + t.sway) * 0.9 * vs;
+      setInstance(treeMesh.trunk, i, t.x, gy + 8 * vs, t.y, t.rot, vs, vs, vs);
+      setInstance(treeMesh.low, i, t.x, gy + 22 * vs, t.y, t.rot, vs, vs, vs);
+      setInstance(treeMesh.high, i, t.x + ox, gy + 34 * vs, t.y + oz, t.rot, vs, vs, vs);
+      const cox = Math.cos(t.rot) * 3 * vs;
+      const coz = Math.sin(t.rot) * 3 * vs;
+      setInstance(treeMesh.crown, i, t.x + cox + ox, gy + 42 * vs, t.y + coz + oz, t.rot, vs, vs * 0.85, vs);
     });
+    treeMesh.trunk.instanceMatrix.needsUpdate = true;
+    treeMesh.low.instanceMatrix.needsUpdate = true;
     treeMesh.high.instanceMatrix.needsUpdate = true;
     treeMesh.crown.instanceMatrix.needsUpdate = true;
     // Grass tufts tilt around their foot, each on its own phase.
@@ -488,5 +598,5 @@ export function buildTerrain(world) {
     pondGlint.material.opacity = 0.14 + 0.05 * Math.sin(time * 0.5);
   }
 
-  return { group, syncNodes, syncSway, motes, moteMat };
+  return { group, syncNodes, syncSway, fadeTrees, motes, moteMat };
 }

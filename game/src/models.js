@@ -821,31 +821,35 @@ export function animateMonster(g, kind, dt, time, moving, speedFrac, state, stat
 // ---------------------------------------------------------------------------
 
 // Campfire: stone ring + log teepee + flame + light + fuel bar.
+// Fix 7 (SCALE): the old fire stood ~22 units tall — an ankle candle
+// next to the 114-unit hero. Everything is 2x now (~44-unit flame, a
+// real campfire) EXCEPT the warm ring, which stays 190: the ring shows
+// the gameplay warm radius, and that radius did not change.
 export function makeCampfireModel() {
   const g = new THREE.Group();
   const parts = {};
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2;
-    const stone = sph(3.2, MAT.stone, 8, 6);
-    stone.position.set(Math.cos(a) * 11, 2, Math.sin(a) * 11);
+    const stone = sph(6.4, MAT.stone, 8, 6);
+    stone.position.set(Math.cos(a) * 22, 4, Math.sin(a) * 22);
     stone.scale.y = 0.7;
     g.add(stone);
   }
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2;
-    const log = cyl(1.6, 1.6, 14, MAT.woodDark, 6);
-    log.position.set(Math.cos(a) * 3.5, 5, Math.sin(a) * 3.5);
+    const log = cyl(3.2, 3.2, 28, MAT.woodDark, 6);
+    log.position.set(Math.cos(a) * 7, 10, Math.sin(a) * 7);
     log.rotation.z = Math.cos(a) * 0.55;
     log.rotation.x = -Math.sin(a) * 0.55;
     g.add(log);
   }
   const flame = new THREE.Group();
-  flame.position.y = 4;
-  const fOut = cone(5.5, 13, MAT.flame, 8);
-  fOut.position.y = 6;
+  flame.position.y = 8;
+  const fOut = cone(11, 26, MAT.flame, 8);
+  fOut.position.y = 12;
   flame.add(fOut);
-  const fIn = cone(3, 8, MAT.flameInner, 8);
-  fIn.position.y = 5;
+  const fIn = cone(6, 16, MAT.flameInner, 8);
+  fIn.position.y = 10;
   flame.add(fIn);
   g.add(flame);
   parts.flame = flame;
@@ -853,16 +857,16 @@ export function makeCampfireModel() {
   parts.flameIn = fIn;
   // Warm pool of light; intensity 0 while unlit.
   const light = new THREE.PointLight(0xff8a2a, 0, 330, 1.2);
-  light.position.y = 14;
+  light.position.y = 28;
   g.add(light);
   parts.light = light;
   // Fuel bar: dark backing + orange fill, billboarded by render.js.
   const bar = new THREE.Group();
-  bar.position.y = 30;
-  const back = box(30, 5, 1, MAT.socket);
+  bar.position.y = 60;
+  const back = box(60, 10, 2, MAT.socket);
   bar.add(back);
-  const fill = box(28, 3.4, 1.4, MAT.flame);
-  fill.position.z = 0.2;
+  const fill = box(56, 6.8, 2.8, MAT.flame);
+  fill.position.z = 0.4;
   bar.add(fill);
   g.add(bar);
   parts.fuelBar = bar;
@@ -887,40 +891,43 @@ export function makeCampfireModel() {
 }
 
 // Signal pyre: bigger stone ring + crossed log stack + big flame.
+// Fix 7 (SCALE): same 2x as the campfire — the win structure stood
+// ~28 units tall, a bonfire the size of a stool. Now ~56, imposing
+// beside the vent. The warm ring stays 260 (gameplay radius, unchanged).
 export function makePyreModel() {
   const g = new THREE.Group();
   const parts = {};
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2;
-    const stone = sph(4.2, MAT.stone, 8, 6);
-    stone.position.set(Math.cos(a) * 17, 2.5, Math.sin(a) * 17);
+    const stone = sph(8.4, MAT.stone, 8, 6);
+    stone.position.set(Math.cos(a) * 34, 5, Math.sin(a) * 34);
     stone.scale.y = 0.7;
     g.add(stone);
   }
   // Crossed log stack, two layers.
   for (let layer = 0; layer < 2; layer++) {
     for (let i = 0; i < 3; i++) {
-      const log = cyl(2.2, 2.2, 26, MAT.wood, 8);
+      const log = cyl(4.4, 4.4, 52, MAT.wood, 8);
       log.rotation.z = Math.PI / 2;
       log.rotation.y = layer * Math.PI / 2 + (i - 1) * 0.22;
-      log.position.y = 5 + layer * 4.5;
+      log.position.y = 10 + layer * 9;
       g.add(log);
     }
   }
   const flame = new THREE.Group();
-  flame.position.y = 8;
-  const fOut = cone(8, 20, MAT.flame, 8);
-  fOut.position.y = 10;
+  flame.position.y = 16;
+  const fOut = cone(16, 40, MAT.flame, 8);
+  fOut.position.y = 20;
   flame.add(fOut);
-  const fIn = cone(4.5, 12, MAT.flameInner, 8);
-  fIn.position.y = 8;
+  const fIn = cone(9, 24, MAT.flameInner, 8);
+  fIn.position.y = 16;
   flame.add(fIn);
   g.add(flame);
   parts.flame = flame;
   parts.flameOut = fOut;
   parts.flameIn = fIn;
   const light = new THREE.PointLight(0xff8a2a, 0, 430, 1.2);
-  light.position.y = 22;
+  light.position.y = 44;
   g.add(light);
   parts.light = light;
   // Warm ring (fix 6): the pyre is a safe zone too — a 260-radius

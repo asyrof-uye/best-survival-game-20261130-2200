@@ -31,7 +31,7 @@ const CAM_H = 400; // camera height above the view centre (fix 6: was
 // INSIDE the world, with foreground + background layers and depth)
 const CAM_D = 400; // camera horizontal offset behind the view centre
 const CAM_FOV = 50;
-const DEER_SCALE = 1.4;
+const DEER_SCALE = 2.0; // fix 7: was 1.4 — the deer stood ~56 units tall, a small dog next to the 114-unit hero; ~80 now, a real deer's head height
 const MAX_PARTICLES = 256;
 
 // Reused temps — the render loop allocates nothing per frame.
@@ -65,11 +65,18 @@ export class Renderer {
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffe0b3, 2.6);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.camera.left = -700;
-    this.sun.shadow.camera.right = 700;
-    this.sun.shadow.camera.top = 700;
-    this.sun.shadow.camera.bottom = -700;
+    // Fix 7 (PERF): the 6x trees made the shadow pass the bottleneck —
+    // a 2048 map + ±700 frustum rendered ~650ms/frame in SwiftShader
+    // (fix-6 baseline in the same environment: ~127ms). 1024 + ±600
+    // restores ~50-90ms with no visible loss: the frustum still covers
+    // the ~±470-wide frame at the view centre, and the softer 1024 map
+    // suits the low-poly look. Do NOT raise this back without measuring
+    // renderAvgMs in SwiftShader first.
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.camera.left = -600;
+    this.sun.shadow.camera.right = 600;
+    this.sun.shadow.camera.top = 600;
+    this.sun.shadow.camera.bottom = -600;
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 3200;
     this.sun.shadow.bias = -0.0004;
@@ -316,6 +323,24 @@ export class Renderer {
 
     this.updateLighting(state, time);
     this.updateCamera(state, dt, time);
+    if (this.terrain) {
+      // Fix 7b (occlusion): trees whose canopy covers the hero or a
+      // nearby monster shrink away — see terrain.fadeTrees. Runs
+      // after updateCamera (it needs the current camera) and before
+      // the frame renders. Focus points: the hero + wolves within
+      // 600 units (the combat zone); topY values are the probe-7
+      // world heights (hero head 129, wolf 57, orc 133, skel 106,
+      // spider 49).
+      const p = state.player;
+      const gy = groundHeightAt(state.world, p.x, p.y);
+      const focuses = [{ x: p.x, y: p.y, gy, topY: 129 }];
+      const MON_TOP = { wolf: 57, orc: 133, skeleton: 106, spider: 49 };
+      for (const w of state.wolves || []) {
+        if (Math.hypot(w.x - p.x, w.y - p.y) > 600) continue;
+        focuses.push({ x: w.x, y: w.y, gy: groundHeightAt(state.world, w.x, w.y), topY: MON_TOP[w.kind] || 60 });
+      }
+      this.terrain.fadeTrees((x, y, z) => this.project(x, y, z), this.camera.position.x, this.camera.position.z, focuses);
+    }
     this.syncHero(state, time, dt);
     this.syncGhosts(state);
     this.syncProjectiles(state, time);
@@ -640,7 +665,7 @@ export class Renderer {
         if (lit) {
           const frac = clamp(s.fuel / CONFIG.campfireFuelSec, 0, 1);
           parts.fuelFill.scale.x = Math.max(0.02, frac);
-          parts.fuelFill.position.x = -(1 - frac) * 14;
+          parts.fuelFill.position.x = -(1 - frac) * 28; // fix 7: bar is 56 wide now
           parts.fuelBar.rotation.y = Math.atan2(this.camera.position.x - s.x, this.camera.position.z - s.y);
         }
       }
@@ -858,9 +883,9 @@ export class Renderer {
     for (const s of state.structures) {
       const gy = groundHeightAt(state.world, s.x, s.y);
       if (s.kind === 'campfire' && !s.lit) {
-        this.placePill(this.pill('unlit — E to add wood'), s.x, gy, s.y, 34);
+        this.placePill(this.pill('unlit — E to add wood'), s.x, gy, s.y, 68); // fix 7: fire is 2x taller now
       } else if (s.kind === 'pyre') {
-        this.placePill(this.pill(s.lit ? 'PYRE LIT — survive till dawn' : 'SIGNAL PYRE — E to light (torch)'), s.x, gy, s.y, 56);
+        this.placePill(this.pill(s.lit ? 'PYRE LIT — survive till dawn' : 'SIGNAL PYRE — E to light (torch)'), s.x, gy, s.y, 112); // fix 7: pyre is 2x taller now
       }
     }
     for (const pk of state.pickups) {

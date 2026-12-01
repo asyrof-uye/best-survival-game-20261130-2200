@@ -21,7 +21,7 @@ export const CONFIG = {
   // Player
   playerRadius: 18, // collision radius — NEVER change the draw scale here
   playerDrawScale: 2.2, // visual-only sprite scale (thumbnail readability) — fix 3: hero must read as a person at 300px; fix 6: 2.0 -> 2.2, +10% on screen, collision radius untouched
-  wolfDrawScale: 1.9, // visual-only wolf scale (collision radius stays 16) — fix 3: wolves must read as animals, not pebbles
+  wolfDrawScale: 2.7, // visual-only wolf scale (collision radius stays 16) — fix 3: wolves must read as animals, not pebbles; fix 7: 1.9 -> 2.7 — a wolf's back was ~40 units, ankle height next to the 114-unit hero; ~57 now, a real wolf's shoulder
   playerSpeed: 175,
   playerDashSpeed: 540,
   playerDashTimeSec: 0.16,
@@ -165,7 +165,7 @@ export const CONFIG = {
   // wolf = fast + lunge, orc = slow + heavy smash, skeleton = fast
   // fragile swarmer, spider = slow orbit + long-telegraph lunge.
   monsters: {
-    wolf: { health: 60, speed: 132, speedPerDay: 9, lungeRange: 150, telegraphSec: 0.55, lungeSpeed: 330, biteDamage: 9, biteCooldownSec: 1.1, meatDrop: 2, drawScale: 1.9 },
+    wolf: { health: 60, speed: 132, speedPerDay: 9, lungeRange: 150, telegraphSec: 0.55, lungeSpeed: 330, biteDamage: 9, biteCooldownSec: 1.1, meatDrop: 2, drawScale: 2.7 },
     orc: { health: 140, speed: 85, speedPerDay: 4, lungeRange: 110, telegraphSec: 0.8, lungeSpeed: 180, biteDamage: 18, biteCooldownSec: 1.6, meatDrop: 3, drawScale: 1.9 },
     skeleton: { health: 35, speed: 125, speedPerDay: 4, lungeRange: 130, telegraphSec: 0.35, lungeSpeed: 300, biteDamage: 6, biteCooldownSec: 0.7, meatDrop: 0, drawScale: 1.9 },
     spider: { health: 80, speed: 100, speedPerDay: 4, lungeRange: 170, telegraphSec: 0.85, lungeSpeed: 300, biteDamage: 12, biteCooldownSec: 1.3, meatDrop: 2, drawScale: 2.6 },
