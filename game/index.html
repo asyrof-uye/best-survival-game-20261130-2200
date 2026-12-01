@@ -6,10 +6,17 @@
 <title>ASHLIGHT — Survive the Ember Isle</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports": {"three": "./vendor/three.module.min.js", "./vendor/three.core.js": "./vendor/three.core.min.js"}}
+</script>
 </head>
 <body>
 <div id="game-wrap">
   <canvas id="game-canvas" width="1280" height="720"></canvas>
+  <!-- 3D overlays: projected world labels, lightning flash, hurt vignette -->
+  <div id="labels-layer"></div>
+  <div id="lightning-flash"></div>
+  <div id="hurt-vignette"></div>
 
   <!-- Top HUD: vitals + day clock, in the same wood-and-ember art as the world -->
   <div id="hud-top">

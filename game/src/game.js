@@ -3,7 +3,7 @@
 // The world itself is drawn by render.js; this file decides what happens.
 import { CONFIG, RECIPE_INFO, ITEM_INFO } from './config.js';
 import { clamp, damp, easeInOutCubic, dist } from './random.js';
-import { generateWorld, nearestNode, inPond, groundAt, clampToIsland } from './world.js';
+import { generateWorld, nearestNode, inPond, groundAt, clampToIsland, allNodes } from './world.js';
 import {
   makePlayer, makeWolf, makeDeer, updatePlayer, updateWolf, updateDeer,
   spawnParticles, updateParticles, spawnFloatText, updateFloatTexts,
@@ -28,8 +28,12 @@ export class Game {
     this.frameCount = 0;
     this.reset();
     this.bindHud();
-    this.lastTs = 0;
-    requestAnimationFrame((ts) => this.loop(ts));
+    this.hitStop = 0; // game-feel hit-stop timer (seconds, real time)
+    this.attackBuffer = 0; // input buffering: discrete presses live 0.15s
+    this.interactBuffer = 0;
+    // Loop driver (threejs-scene-setup r187): setAnimationLoop + the
+    // renderer's THREE.Timer — never THREE.Clock, never rAF timestamps.
+    this.renderer.webgl.setAnimationLoop(() => this.loop());
   }
 
   reset() {
@@ -84,6 +88,10 @@ export class Game {
     this.message = '';
     this.messageTimer = 0;
     this.hintTimer = 0;
+    this.smokeTimer = 0;
+    this.hitStop = 0;
+    this.attackBuffer = 0;
+    this.interactBuffer = 0;
     this.wolvesSlain = 0;
     // Kill quests: one counter per monster kind, live in the HUD.
     // Completing one heals +30 HP (a second wind); the win condition
@@ -164,6 +172,7 @@ export class Game {
     }
     this.stats.crafted++;
     this.sounds.craft();
+    this.feedback('medium');
     if (res.placed === 'campfire') {
       const spot = this.freeSpotNearPlayer(70);
       this.structures.push({ kind: 'campfire', x: spot.x, y: spot.y, lit: false, fuel: 0 });
@@ -219,39 +228,47 @@ export class Game {
 
   // --- main loop ---
 
-  loop(ts) {
-    const dt = Math.min(0.05, (ts - this.lastTs) / 1000 || 0.016);
-    this.lastTs = ts;
+  loop() {
+    this.renderer.timer.update();
+    const dt = Math.min(0.05, this.renderer.timer.getDelta());
     this.time += dt;
     this.frameTimes.push(dt * 1000);
     if (this.frameTimes.length > 120) this.frameTimes.shift();
     this.frameCount++;
 
+    // Hit-stop (game-feel): freeze the game update, not the render, for
+    // a beat (0.05-0.12s). Trauma still decays in real time and input
+    // stays buffered, because the edges are NOT consumed while frozen.
+    const frozen = this.hitStop > 0;
+    if (frozen) this.hitStop -= dt;
+
     if (this.state === 'title') {
       // Attract mode: slow camera drift over the island behind the title.
       this.cycleTime = (this.cycleTime + dt * 0.2) % (CONFIG.dayLengthSec + CONFIG.nightLengthSec);
       this.updateDaylight();
-      this.centerCamera(false);
-      this.timeRender(() => this.renderer.render(this.snapshot(), this.time));
+      this.centerCamera(false, dt);
+      this.timeRender(() => this.renderer.render(this.snapshot(), this.time, dt));
     } else if (this.state === 'playing') {
-      this.timeRender(() => { this.update(dt); this.renderer.render(this.snapshot(), this.time); });
+      if (frozen) this.timeRender(() => this.renderer.render(this.snapshot(), this.time, dt));
+      else this.timeRender(() => { this.update(dt); this.renderer.render(this.snapshot(), this.time, dt); });
     } else if (this.state === 'paused') {
-      this.timeRender(() => this.renderer.render(this.snapshot(), this.time));
+      this.timeRender(() => this.renderer.render(this.snapshot(), this.time, dt));
     }
     // won / lost keep the last rendered frame under the end screen.
 
-    // Edge-triggered keys that work in every state.
-    if (this.input.restart && (this.state === 'won' || this.state === 'lost')) this.startGame();
-    if (this.input.muteToggle) this.toggleMute();
-    if (this.input.pauseToggle && this.state === 'playing') {
-      this.state = 'paused';
-      $('pause-banner').classList.remove('hidden');
-    } else if (this.input.pauseToggle && this.state === 'paused') {
-      this.state = 'playing';
-      $('pause-banner').classList.add('hidden');
+    if (!frozen) {
+      // Edge-triggered keys that work in every state.
+      if (this.input.restart && (this.state === 'won' || this.state === 'lost')) this.startGame();
+      if (this.input.muteToggle) this.toggleMute();
+      if (this.input.pauseToggle && this.state === 'playing') {
+        this.state = 'paused';
+        $('pause-banner').classList.remove('hidden');
+      } else if (this.input.pauseToggle && this.state === 'paused') {
+        this.state = 'playing';
+        $('pause-banner').classList.add('hidden');
+      }
+      consumeEdges(this.input);
     }
-    consumeEdges(this.input);
-    requestAnimationFrame((t) => this.loop(t));
   }
 
   snapshot() {
@@ -272,14 +289,16 @@ export class Game {
     };
   }
 
-  centerCamera(snap) {
+  centerCamera(snap, dt = 0.016) {
     const p = this.player;
     const tx = clamp(p.x + p.vx * CONFIG.cameraLead - CONFIG.viewWidth / 2, 0, CONFIG.worldWidth - CONFIG.viewWidth);
     const ty = clamp(p.y + p.vy * CONFIG.cameraLead - CONFIG.viewHeight / 2, 0, CONFIG.worldHeight - CONFIG.viewHeight);
     if (snap) { this.camera.x = tx; this.camera.y = ty; }
     else {
-      this.camera.x = damp(this.camera.x, tx, CONFIG.cameraDamping, 0.016);
-      this.camera.y = damp(this.camera.y, ty, CONFIG.cameraDamping, 0.016);
+      // Frame-rate independent damping (1 - exp(-rate * dt)) with the
+      // REAL dt — never a fixed per-frame factor.
+      this.camera.x = damp(this.camera.x, tx, CONFIG.cameraDamping, dt);
+      this.camera.y = damp(this.camera.y, ty, CONFIG.cameraDamping, dt);
     }
   }
 
@@ -370,6 +389,23 @@ export class Game {
       }
     }
 
+    // Nodes regrow 90s after being stripped (survival-crafting: a map
+    // must not stay bare); the pyre smokes as a golden-path landmark.
+    for (const n of allNodes(this.world)) {
+      if (n.hp <= 0 && n.regrowAt !== undefined && this.time >= n.regrowAt) {
+        n.hp = n.maxHp;
+        if (n.kind === 'bush') n.berries = CONFIG.bushBerryYield;
+        n.regrowAt = undefined;
+      }
+    }
+    this.smokeTimer -= dt;
+    if (this.smokeTimer <= 0) {
+      this.smokeTimer = 0.4;
+      for (const s of this.structures) {
+        if (s.kind === 'pyre' && !s.lit) spawnParticles(this.particles, s.x, s.y - 20, 'rgba(200,200,200,0.5)', 1, 20);
+      }
+    }
+
     // Wolves hunt, bite, burn in firelight.
     const litFires = this.structures.filter((s) => s.kind === 'campfire' && s.lit && s.fuel > 0);
     for (let i = this.wolves.length - 1; i >= 0; i--) {
@@ -381,6 +417,7 @@ export class Game {
         p.hurtFlash = 0.7;
         this.renderer.addShake(CONFIG.shakeOnBite);
         this.sounds.bite();
+        this.feedback('medium');
         spawnParticles(this.particles, p.x, p.y, '#e5484d', 12);
         spawnFloatText(this.floatTexts, p.x, p.y - 30, `-${w.biteDamage} HP`, '#ff6b6b');
       }
@@ -392,6 +429,7 @@ export class Game {
         this.wolves.splice(i, 1);
         this.wolvesSlain++;
         this.sounds.wolfDie();
+        this.feedback('large');
         spawnParticles(this.particles, w.x, w.y, '#8a8f98', 16);
         if (w.meatDrop > 0) {
           this.pickups.push({ x: w.x, y: w.y, kind: 'meat', n: w.meatDrop });
@@ -414,12 +452,13 @@ export class Game {
         this.stats.gathered += pk.n;
         spawnFloatText(this.floatTexts, pk.x, pk.y - 20, `+${pk.n} Meat`, '#d88a7a');
         this.sounds.pickup();
+        this.feedback('small');
         this.pickups.splice(i, 1);
       }
     }
 
     this.handleActions(dt);
-    this.centerCamera(false);
+    this.centerCamera(false, dt);
 
     if (this.messageTimer > 0) {
       this.messageTimer -= dt;
@@ -435,6 +474,16 @@ export class Game {
     this.updateHud(false);
   }
 
+  // Game-feel: one entry point for discrete-event juice. Tier small =
+  // pickup/chop (trauma 0.15), medium = a hit or a bite (trauma 0.4 +
+  // 0.05s hit-stop), large = a kill or the pyre catching (trauma 0.8 +
+  // 0.12s hit-stop). Particles stay at their call sites.
+  feedback(tier) {
+    if (tier === 'small') this.renderer.addTrauma(0.15);
+    else if (tier === 'medium') { this.renderer.addTrauma(0.4); this.hitStop = Math.max(this.hitStop, 0.05); }
+    else if (tier === 'large') { this.renderer.addTrauma(0.8); this.hitStop = Math.max(this.hitStop, 0.12); }
+  }
+
   handleActions(dt) {
     const p = this.player;
     const inp = this.input;
@@ -448,14 +497,22 @@ export class Game {
         this.sounds.eat();
         spawnFloatText(this.floatTexts, p.x, p.y - 30, `+${gained} hunger`, '#a8e6a1');
         spawnParticles(this.particles, p.x, p.y - 10, '#a8e6a1', 6, 60);
+        this.feedback('small');
       } else {
         this.sounds.denied();
       }
       this.updateHud(true);
     }
 
-    if (inp.interact) this.interact();
-    if (inp.attack && p.attackCooldown <= 0) this.swing();
+    // Input buffering (input-systems): a discrete press lives 0.15s of
+    // game time, so a click landing during the attack cooldown still
+    // fires when the cooldown ends. One press = one action.
+    if (inp.attack) this.attackBuffer = 0.15;
+    if (inp.interact) this.interactBuffer = 0.15;
+    this.attackBuffer = Math.max(0, this.attackBuffer - dt);
+    this.interactBuffer = Math.max(0, this.interactBuffer - dt);
+    if (this.attackBuffer > 0 && p.attackCooldown <= 0) { this.attackBuffer = 0; this.swing(); }
+    if (this.interactBuffer > 0) { this.interactBuffer = 0; this.interact(); }
   }
 
   interact() {
@@ -474,6 +531,7 @@ export class Game {
         s.lit = true;
         this.pyreLitAt = this.day;
         this.sounds.fireIgnite();
+        this.feedback('large');
         spawnParticles(this.particles, s.x, s.y - 20, '#ffb347', 22, 180);
         this.showMessage('The pyre is lit! Survive until dawn and the skiff will find you.', 5);
         return;
@@ -550,6 +608,7 @@ export class Game {
       bestWolf.hurtFlash = 0.4;
       this.renderer.addShake(CONFIG.shakeOnChop);
       this.sounds.hit();
+      this.feedback('medium');
       spawnParticles(this.particles, bestWolf.x, bestWolf.y, '#ffb347', CONFIG.hitParticleCount);
       spawnFloatText(this.floatTexts, bestWolf.x, bestWolf.y - 26, `-${dmg}`, '#ffd166');
       // Knock the wolf back along the swing.
@@ -571,8 +630,10 @@ export class Game {
   hitNode(node) {
     const p = this.player;
     node.hp -= 1;
+    if (node.hp <= 0) node.regrowAt = this.time + 90;
     this.renderer.addShake(CONFIG.shakeOnChop);
     this.sounds.chop();
+    this.feedback('small');
     spawnParticles(this.particles, node.x, node.y - 10, '#d8cdb8', 8, 90);
     if (node.hp > 0) return;
     // Node exhausted: pay out its yield.
@@ -679,6 +740,9 @@ export class Game {
       const pct = Math.round((v / max) * 100);
       if (el.style.width !== `${pct}%`) el.style.width = `${pct}%`;
       el.parentElement.title = `${pct}%`;
+      // Warn at 25-30% (survival-crafting): pulse the row red long
+      // before the bar empties — never an instant death.
+      el.parentElement.parentElement.classList.toggle('low', v / max < 0.3);
     };
     setBar('hud-health-fill', p.health, CONFIG.playerMaxHealth);
     setBar('hud-hunger-fill', p.hunger, CONFIG.playerMaxHunger);

@@ -61,9 +61,19 @@ export class SoundBank {
     src.start(t);
   }
 
+  // SFX variation (audio-design): repeated sounds get a pitch wobble of
+  // ±1 semitone and a volume wobble of ±2 dB, so no two chops sound alike.
+  _vary() {
+    return {
+      pitch: Math.pow(2, (Math.random() * 2 - 1) / 12),
+      vol: Math.pow(10, (Math.random() * 4 - 2) / 20),
+    };
+  }
+
   chop() {
-    this._noise(0.09, 0.25, 900);
-    this._tone(140, 0.08, 'triangle', 0.2, 70);
+    const v = this._vary();
+    this._noise(0.09, 0.25 * v.vol, 900 * v.pitch);
+    this._tone(140 * v.pitch, 0.08, 'triangle', 0.2 * v.vol, 70 * v.pitch);
   }
 
   pickup() {
@@ -86,12 +96,14 @@ export class SoundBank {
   }
 
   swing() {
-    this._noise(0.12, 0.1, 2400, 'bandpass');
+    const v = this._vary();
+    this._noise(0.12, 0.1 * v.vol, 2400 * v.pitch, 'bandpass');
   }
 
   hit() {
-    this._noise(0.1, 0.22, 700);
-    this._tone(110, 0.1, 'sawtooth', 0.14, 60);
+    const v = this._vary();
+    this._noise(0.1, 0.22 * v.vol, 700 * v.pitch);
+    this._tone(110 * v.pitch, 0.1, 'sawtooth', 0.14 * v.vol, 60 * v.pitch);
   }
 
   bite() {

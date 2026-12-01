@@ -106,10 +106,13 @@ export function applyShot(game, name) {
   if (name === 'day') {
     setCycle(game, 1, false, 0.3);
     giveInventory(game, { wood: 6, stone: 4, berry: 3, fiber: 2 });
-    // Player beside an inland pine with a half-chopped trunk, campfire
-    // nearby on the grass, wolf watching from the treeline — all in frame.
+    // Player NORTH-EAST of an inland pine with a half-chopped trunk,
+    // campfire nearby on the grass, wolf watching from the treeline —
+    // all in frame. The hero stands north-east of the tree so he faces
+    // south-west (toward the tree AND the camera): the cover shot shows
+    // his FRONT (face, cloak, spear), not his back.
     const tree = inlandTree(game);
-    const spot = landSpot(game, tree.x + 60, tree.y + 40);
+    const spot = landSpot(game, tree.x + 60, tree.y - 40);
     p.x = spot.x;
     p.y = spot.y;
     tree.hp = 1;
@@ -133,6 +136,15 @@ export function applyShot(game, name) {
     w0.stalkAngle = Math.atan2(p.y - w0.y, p.x - w0.x);
     w0.orbitRadius = 300;
     w0.angle = w0.stalkAngle;
+    // Fix 4: deer fully in frame — the seeded world left one half-cut
+    // at the left edge. All four deer are placed clearly inside the
+    // view, grazing on open grass.
+    const deerSpots = [[-380, -200], [420, 180], [-300, 260], [350, -260]];
+    game.deer.forEach((d, i) => {
+      const s = landSpot(game, p.x + deerSpots[i][0], p.y + deerSpots[i][1]);
+      d.x = s.x; d.y = s.y;
+      d.state = 'graze'; d.stateTime = 8;
+    });
     game.showMessage('Day 1 — chop wood, gather stone, build a fire before dark.', 8);
   } else if (name === 'night') {
     setCycle(game, 2, true, 0.35);
@@ -208,7 +220,9 @@ export function applyShot(game, name) {
     // driver screenshots at ~2.5s, while the flash is still bright.
     game.lightningFlash = 0.9;
     game.lightningTimer = 2.45;
-    game.pickups.push({ x: p.x + 70, y: p.y + 30, kind: 'meat', n: 2 });
+    // Fix 4: the meat sits LEFT of the hero, away from the orc's approach
+    // (angle 5.6, up-right) — in fix 3 the orc's club covered the pill.
+    game.pickups.push({ x: p.x - 90, y: p.y + 60, kind: 'meat', n: 2 });
     // Fix 3: the hero faces the fire, and the storm brings a MIXED pack
     // closing in through the rain — a skeleton rattling in from the
     // lower right (open grass, so it is visible), an orc lumbering
@@ -227,10 +241,46 @@ export function applyShot(game, name) {
     so1.state = 'stalk'; so1.stateTime = -5;
     const sw1 = spawnMonsterAt(game, 'wolf', 0.9, 190);
     sw1.state = 'stalk'; sw1.stateTime = -5; sw1.orbitRadius = 175;
+    // Fix 4: the Ash Spider finally appears — low, from the treeline at
+    // the left, on a wide orbit with its telegraph held back.
+    const sp1 = spawnMonsterAt(game, 'spider', 2.6, 300);
+    sp1.state = 'stalk'; sp1.stateTime = -5; sp1.orbitRadius = 260;
     p.health = 68;
     p.hunger = 52;
     p.warmth = 71;
     game.showMessage('Night 4 — storm. The pack is thinning. Hold the fire.', 8);
+  } else if (name === 'contact') {
+    // Contact sheet (NOT an entry screenshot): hero + one of each
+    // monster kind + a deer, in a row on open grass, all facing the
+    // camera (south), for the silhouette + character test. Monsters sit
+    // north of the hero in a held-back telegraph, so they face the hero
+    // — and the camera — instead of orbiting away.
+    setCycle(game, 1, false, 0.3);
+    const centre = landSpot(game, game.world.island.cx, game.world.island.cy - 100);
+    p.x = centre.x;
+    p.y = centre.y;
+    p.angle = Math.PI / 2;
+    aimTarget = { x: p.x, y: p.y + 200 };
+    const row = [
+      { kind: 'wolf', dx: -200 },
+      { kind: 'orc', dx: -100 },
+      { kind: 'skeleton', dx: 100 },
+      { kind: 'spider', dx: 200 },
+    ];
+    for (const r of row) {
+      const spot = landSpot(game, centre.x + r.dx, centre.y - 100);
+      const m = makeWolf(spot.x, spot.y, game.day, r.kind);
+      m.state = 'telegraph';
+      m.stateTime = -5;
+      game.wolves.push(m);
+    }
+    if (game.deer[0]) {
+      const s = landSpot(game, centre.x + 300, centre.y - 100);
+      game.deer[0].x = s.x; game.deer[0].y = s.y;
+      game.deer[0].angle = Math.PI / 2;
+      game.deer[0].state = 'graze'; game.deer[0].stateTime = 30;
+    }
+    game.showMessage('Contact sheet — hero + monsters, facing the camera.', 8);
   } else {
     return false;
   }

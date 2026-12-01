@@ -6,6 +6,41 @@ html, body { background: #0d0f14; font-family: "Trebuchet MS", Verdana, sans-ser
 #game-canvas { display: block; width: 1280px; height: 720px; }
 .hidden { display: none !important; }
 
+/* --- 3D overlays: projected world labels, lightning, hurt vignette --- */
+#labels-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
+.lbl {
+  position: absolute; top: 0; left: 0; white-space: nowrap;
+  background: rgba(8, 10, 16, 0.72); color: #fff; font-size: 13px; font-weight: bold;
+  padding: 5px 9px; border-radius: 9px; pointer-events: none;
+}
+.lbl-hp {
+  position: absolute; top: 0; left: 0; width: 34px; height: 6px;
+  background: rgba(8, 10, 16, 0.75); border: 1px solid rgba(255,255,255,0.5);
+  border-radius: 3px; overflow: hidden; pointer-events: none;
+}
+.lbl-hp-fill { height: 100%; background: linear-gradient(#ff6b6b, #c22e2e); }
+#lightning-flash {
+  position: absolute; inset: 0; background: #fff; opacity: 0;
+  pointer-events: none; z-index: 6;
+}
+#hurt-vignette {
+  position: absolute; inset: 0; opacity: 0; pointer-events: none; z-index: 6;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(194, 46, 46, 0.55) 100%);
+}
+/* Silhouette test: hide every DOM layer so only the black 3D shapes
+   on white remain. */
+#game-wrap.silhouette #hud-top, #game-wrap.silhouette #hud-objective,
+#game-wrap.silhouette #hud-message, #game-wrap.silhouette #quest-panel,
+#game-wrap.silhouette #hud-bottom, #game-wrap.silhouette #hint-bar,
+#game-wrap.silhouette #craft-panel, #game-wrap.silhouette #labels-layer,
+#game-wrap.silhouette #lightning-flash, #game-wrap.silhouette #hurt-vignette { display: none !important; }
+
+/* Low-stat warning (survival-crafting): a vital under 30% pulses red
+   so the player is warned long before it empties. */
+.vital.low .vital-label, .vital.low b { color: #ff6b6b; }
+.vital.low .bar { border-color: #ff6b6b; animation: lowpulse 0.9s ease-in-out infinite; }
+@keyframes lowpulse { 0%, 100% { box-shadow: 0 0 0 rgba(255,107,107,0); } 50% { box-shadow: 0 0 8px rgba(255,107,107,0.9); } }
+
 /* --- top HUD --- */
 #hud-top {
   position: absolute; top: 0; left: 0; right: 0;

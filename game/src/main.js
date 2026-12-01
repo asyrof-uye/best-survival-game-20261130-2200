@@ -24,3 +24,8 @@ if (shot) {
     document.title = `ASHLIGHT — shot:${shot}`;
   }));
 }
+// Silhouette test (?silhouette=1): black shapes on white, for the
+// character test (a stranger must name the hero from the silhouette).
+if (params.get('silhouette') === '1') {
+  game.renderer.setSilhouette(true);
+}
