@@ -24,19 +24,19 @@ export const MAT = {
   woodDark: new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.95 }),
   flame: new THREE.MeshStandardMaterial({ color: 0xffa030, emissive: 0xff7010, emissiveIntensity: 2.2, roughness: 0.6 }),
   flameInner: new THREE.MeshStandardMaterial({ color: 0xffe9a0, emissive: 0xffc040, emissiveIntensity: 3.0, roughness: 0.5 }),
-  wolfFur: new THREE.MeshStandardMaterial({ color: 0x5a5f6a, roughness: 0.95 }),
+  wolfFur: new THREE.MeshStandardMaterial({ color: 0x5a5f6a, roughness: 0.95, emissive: 0x0d1118, emissiveIntensity: 1 }),
   wolfDark: new THREE.MeshStandardMaterial({ color: 0x3c4048, roughness: 0.95 }),
   wolfEye: new THREE.MeshStandardMaterial({ color: 0xff8830, emissive: 0xff5500, emissiveIntensity: 3.5 }),
-  orcSkin: new THREE.MeshStandardMaterial({ color: 0x6a8f5f, roughness: 0.9 }),
+  orcSkin: new THREE.MeshStandardMaterial({ color: 0x6a8f5f, roughness: 0.9, emissive: 0x0e1a10, emissiveIntensity: 1 }),
   orcDark: new THREE.MeshStandardMaterial({ color: 0x4a6a42, roughness: 0.95 }),
-  orcEye: new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xcc1100, emissiveIntensity: 3.0 }),
+  orcEye: new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xcc1100, emissiveIntensity: 4.0 }),
   bone: new THREE.MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.8 }),
   boneDark: new THREE.MeshStandardMaterial({ color: 0xb8b4a8, roughness: 0.85 }),
   socket: new THREE.MeshStandardMaterial({ color: 0x14100c, roughness: 1.0 }),
-  spiderBody: new THREE.MeshStandardMaterial({ color: 0x6e5296, roughness: 0.85 }),
-  spiderDark: new THREE.MeshStandardMaterial({ color: 0x3a2a55, roughness: 0.9 }),
-  spiderEye: new THREE.MeshStandardMaterial({ color: 0xc080ff, emissive: 0x9040ff, emissiveIntensity: 3.5 }),
-  hourglass: new THREE.MeshStandardMaterial({ color: 0xff7010, emissive: 0xff4400, emissiveIntensity: 3.2 }),
+  spiderBody: new THREE.MeshStandardMaterial({ color: 0x7d5fa8, roughness: 0.85, emissive: 0x1a1030, emissiveIntensity: 1 }),
+  spiderDark: new THREE.MeshStandardMaterial({ color: 0x463366, roughness: 0.9, emissive: 0x140d28, emissiveIntensity: 1 }),
+  spiderEye: new THREE.MeshStandardMaterial({ color: 0xc080ff, emissive: 0x9040ff, emissiveIntensity: 4.0 }),
+  hourglass: new THREE.MeshStandardMaterial({ color: 0xff7010, emissive: 0xff4400, emissiveIntensity: 4.0 }),
   deerFur: new THREE.MeshStandardMaterial({ color: 0xc8a878, roughness: 0.95 }),
   deerDark: new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.95 }),
   leaf: new THREE.MeshStandardMaterial({ color: 0x2e6b2e, roughness: 0.95 }),
@@ -224,6 +224,44 @@ export function makeHero() {
   axe.rotation.z = -0.5;
   parts.armR.add(axe);
   parts.axe = axe;
+
+  // --- fishing rod: long thin shaft + reel + line, in the RIGHT hand
+  // (fix 6 — tools, not weapons). The bobber lives in the water, not
+  // on the rod: render.js draws it at the cast point while fishing.
+  const rod = new THREE.Group();
+  const rodShaft = cyl(0.9, 0.7, 52, MAT.wood, 8);
+  rodShaft.position.y = 14;
+  rod.add(rodShaft);
+  const rodReel = new THREE.Mesh(new THREE.TorusGeometry(3.4, 1.1, 8, 12), MAT.steelHero);
+  rodReel.position.set(0, -2, 3.5);
+  rodReel.castShadow = true;
+  rod.add(rodReel);
+  const rodLine = box(0.7, 26, 0.7, MAT.white);
+  rodLine.position.set(0, 36, 0);
+  rodLine.rotation.z = 0.25;
+  rod.add(rodLine);
+  rod.position.set(2, -15, 0);
+  rod.rotation.z = -0.35;
+  parts.armR.add(rod);
+  parts.rod = rod;
+
+  // --- hoe: long shaft + steel blade, in the RIGHT hand (fix 6).
+  // The blade points down-forward: the hero works the ground with it.
+  const hoe = new THREE.Group();
+  const hoeShaft = cyl(1.2, 1.2, 34, MAT.wood, 8);
+  hoeShaft.position.y = 8;
+  hoe.add(hoeShaft);
+  const hoeBlade = box(10, 8, 1.6, MAT.steelHero);
+  hoeBlade.position.set(4, 26, 0);
+  hoeBlade.rotation.z = -0.5;
+  hoe.add(hoeBlade);
+  const hoeNeck = box(3, 6, 2, MAT.woodDark);
+  hoeNeck.position.set(1, 22, 0);
+  hoe.add(hoeNeck);
+  hoe.position.set(2, -15, 0);
+  hoe.rotation.z = -0.5;
+  parts.armR.add(hoe);
+  parts.hoe = hoe;
 
   // --- torch: short shaft + flame, in the LEFT hand (shown only when
   // the player owns a torch; render.js toggles visibility) ---
@@ -570,44 +608,53 @@ export function makeSpiderModel() {
   g.add(ceph);
   parts.abdomen = abdomen;
   // Hourglass: two LARGE ember cones tip-to-tip on the abdomen's top
-  // (dorsal, so the 45-degree camera sees it). Big + emissive so the
-  // spider reads as a spider from above, not a dark blob. (Fix 5:
-  // cones enlarged ~30% and the body lightened — the fix-4 hourglass
-  // was a dot at thumbnail size.)
-  const hgUp = cone(4.4, 6, MAT.hourglass, 6);
-  hgUp.position.set(-8, 21, 0);
-  g.add(hgUp);
-  const hgDown = cone(4.4, 6, MAT.hourglass, 6);
-  hgDown.rotation.x = Math.PI;
-  hgDown.position.set(-8, 18, 0);
-  g.add(hgDown);
+  // (dorsal, so the 45-degree camera sees it). LAID FLAT along the
+  // body (fix 6 round 2): the old vertical cones read as ONE yellow
+  // hexagon from above — a cap, not a marking. Lying tip-to-tip
+  // horizontally they read as a bowtie / hourglass (two triangles
+  // meeting at a point) from the game's top-down camera — the tell
+  // that names the spider at thumbnail size. (Fix 5: cones enlarged
+  // ~30%; fix 6: enlarged again 4.4/6 -> 5.6/7.5, emissive 4.0.)
+  const hgRight = cone(5.6, 7.5, MAT.hourglass, 6);
+  hgRight.rotation.z = Math.PI / 2; // apex points -X, toward the centre
+  hgRight.position.set(-4.25, 19, 0);
+  g.add(hgRight);
+  const hgLeft = cone(5.6, 7.5, MAT.hourglass, 6);
+  hgLeft.rotation.z = -Math.PI / 2; // apex points +X, toward the centre
+  hgLeft.position.set(-11.75, 19, 0);
+  g.add(hgLeft);
   // Four violet eyes on the front (larger, so they read at game scale).
   for (const [y, z] of [[11, -2.5], [11, 2.5], [8, -3.5], [8, 3.5]]) {
-    const eye = sph(1.2, MAT.spiderEye, 8, 6);
+    const eye = sph(1.5, MAT.spiderEye, 8, 6);
     eye.position.set(12, y, z);
     g.add(eye);
   }
   // Eight legs: upper segment angled up-out, lower segment down to the
-  // ground. Four per side, splayed along the body.
+  // ground. Four per side, splayed along the body. Round 2: the old
+  // hip tilt (0.5 rad from vertical) made the uppers read as vertical
+  // PILLARS from the 45-degree camera — the spider looked like a blob
+  // with posts. Tilt 1.0 rad splays the uppers wide so 8 legs radiate
+  // visibly from the body, and the knee bends further (-1.9) so the
+  // lowers reach down-out to the ground instead of dangling.
   const legs = [];
   const legX = [-11, -4, 3, 9];
   for (let side = -1; side <= 1; side += 2) {
     for (let i = 0; i < 4; i++) {
       const hip = limbPivot();
       hip.position.set(legX[i], 10, side * 5);
-      const upper = cyl(1.5, 1.2, 11, MAT.spiderDark, 6);
+      const upper = cyl(1.9, 1.5, 11, MAT.spiderDark, 6);
       upper.position.y = 5.5;
       hip.add(upper);
       const knee = limbPivot();
       knee.position.y = 11;
-      const lower = cyl(1.1, 0.8, 12, MAT.spiderDark, 6);
+      const lower = cyl(1.4, 1.0, 12, MAT.spiderDark, 6);
       lower.position.y = -6;
       knee.add(lower);
       hip.add(knee);
       // Splay: front legs reach forward, rear legs reach back.
       hip.rotation.y = side * (0.5 + i * 0.35) * (i < 2 ? 1 : -1) * 0.9;
-      hip.rotation.z = side * 0.5;
-      knee.rotation.z = side * -0.9;
+      hip.rotation.z = side * 1.0;
+      knee.rotation.z = side * -1.9;
       g.add(hip);
       legs.push({ hip, knee, phase: i * 0.9 + (side > 0 ? 0.45 : 0) });
     }
@@ -739,13 +786,13 @@ export function animateMonster(g, kind, dt, time, moving, speedFrac, state, stat
       const k = Math.min(1, stateTime / Math.max(0.05, telegraphSec));
       g.scale.y = 1 - 0.18 * k; // rears back, then springs
       g.scale.x = 1 + 0.08 * k;
-      MAT.hourglass.emissiveIntensity = 3.2 + 4 * k;
+      MAT.hourglass.emissiveIntensity = 4.0 + 4 * k;
     } else if (state === 'lunge') {
       g.scale.x = 1.15; g.scale.y = 0.95;
-      MAT.hourglass.emissiveIntensity = 3.2;
+      MAT.hourglass.emissiveIntensity = 4.0;
     } else {
       g.scale.x = 1; g.scale.y = 1;
-      MAT.hourglass.emissiveIntensity = 3.2;
+      MAT.hourglass.emissiveIntensity = 4.0;
     }
   } else if (kind === 'deer') {
     p.legFL.rotation.z = s * 0.45; p.legBR.rotation.z = s * 0.45;
@@ -820,6 +867,21 @@ export function makeCampfireModel() {
   g.add(bar);
   parts.fuelBar = bar;
   parts.fuelFill = fill;
+  // Warm ring (fix 6 — survival must be SEEN): a soft additive disc
+  // on the ground showing the fire's warm radius (190 = the radius
+  // inside which warmth rises). Inside the ring you are safe; outside
+  // it the cold bites. Visible only while the fire is lit; render.js
+  // pulses its opacity. Additive + no depth write, so it never
+  // z-fights the grass — it glows ON it.
+  const warmRing = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xff9a30, transparent: true, opacity: 0.13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  warmRing.scale.set(190, 1, 190);
+  warmRing.position.y = 2;
+  warmRing.visible = false;
+  g.add(warmRing);
+  parts.warmRing = warmRing;
   g.userData.parts = parts;
   return g;
 }
@@ -861,6 +923,18 @@ export function makePyreModel() {
   light.position.y = 22;
   g.add(light);
   parts.light = light;
+  // Warm ring (fix 6): the pyre is a safe zone too — a 260-radius
+  // warm disc (the radius inside which the pyre warms you), visible
+  // only while it burns. Same additive glow as the campfire's ring.
+  const warmRing = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xff9a30, transparent: true, opacity: 0.13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  warmRing.scale.set(260, 1, 260);
+  warmRing.position.y = 2;
+  warmRing.visible = false;
+  g.add(warmRing);
+  parts.warmRing = warmRing;
   g.userData.parts = parts;
   return g;
 }

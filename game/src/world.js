@@ -49,6 +49,83 @@ export function generateWorld(seed) {
     ...t, kind: 'fiber', hp: 1, maxHp: 1,
   }));
 
+  // --- Open world regions (fix 6): the island is split into four
+  // quadrants, each with its own look and its own resources, so
+  // gathering is a reason to EXPLORE, not to stand in one place:
+  // forest NE (dense trees, wood), meadow NW (open + pond, fiber +
+  // fish), volcanic SE (dark ash field by the pyre), rocky hill SW
+  // (boulders, stone). Extra clusters bias each resource into its
+  // home region on top of the even scatter above.
+  const scatterQuad = (count, qx, qy) => {
+    const out = [];
+    let guard = 0;
+    while (out.length < count && guard++ < count * 60) {
+      const a = rng() * Math.PI * 2;
+      const r = Math.sqrt(rng());
+      const x = cx + Math.cos(a) * island.rx * 0.9 * r;
+      const y = cy + Math.sin(a) * island.ry * 0.9 * r;
+      if (Math.sign(x - cx) !== qx || Math.sign(y - cy) !== qy) continue;
+      if (Math.hypot(x - pond.x, y - pond.y) < pond.r + 50) continue;
+      out.push({ x, y, s: range(rng, 0.85, 1.25), rot: rng() * Math.PI * 2, hue: rng() });
+    }
+    return out;
+  };
+  // Forest NE: +35 pines, tight together (the dense forest).
+  for (const t of scatterQuad(35, 1, -1)) {
+    trees.push({ ...t, kind: 'tree', hp: CONFIG.treeHits, maxHp: CONFIG.treeHits, sway: range(rng, 0, Math.PI * 2) });
+  }
+  // Rocky hill SW: +22 boulders.
+  for (const t of scatterQuad(22, -1, 1)) {
+    rocks.push({ ...t, kind: 'rock', hp: CONFIG.rockHits, maxHp: CONFIG.rockHits });
+  }
+  // Meadow NW: +20 fiber tufts (the gathering meadow by the pond).
+  for (const t of scatterQuad(20, -1, -1)) {
+    fiberTufts.push({ ...t, kind: 'fiber', hp: 1, maxHp: 1 });
+  }
+  // Volcanic SE: +18 dark rocks (ash field — rendered dark via the
+  // region patches below; the rocks themselves stay grey boulders).
+  for (const t of scatterQuad(18, 1, 1)) {
+    rocks.push({ ...t, kind: 'rock', hp: CONFIG.rockHits, maxHp: CONFIG.rockHits });
+  }
+
+  // Region ground patches: big flat discs that tint each quadrant's
+  // ground, so a shot alone tells you which region the hero is in.
+  // (Rendered by terrain.js; colours are the region's identity.)
+  const regionPatches = [];
+  const patchIn = (qx, qy, n, color, rMin, rMax) => {
+    // Loop until n patches are placed (fix 6: the first version tried
+    // n random points and kept only the ~25% that landed in the
+    // target quadrant — 5 patches for a 3400x2600 world, invisible).
+    let placed = 0, guard = 0;
+    while (placed < n && guard++ < 400) {
+      const a = rng() * Math.PI * 2;
+      const r = Math.sqrt(rng());
+      const x = cx + Math.cos(a) * island.rx * 0.82 * r;
+      const y = cy + Math.sin(a) * island.ry * 0.82 * r;
+      if (Math.sign(x - cx) !== qx || Math.sign(y - cy) !== qy) continue;
+      if (Math.hypot(x - pond.x, y - pond.y) < pond.r + 60) continue;
+      regionPatches.push({ x, y, r: rMin + rng() * (rMax - rMin), color });
+      placed++;
+    }
+  };
+  patchIn(1, -1, 6, 0x2f6b2a, 120, 260); // forest: deep dark green
+  patchIn(-1, -1, 4, 0x6aa854, 120, 240); // meadow: bright open green
+  patchIn(1, 1, 6, 0x3a3230, 130, 280); // volcanic: dark ash
+  patchIn(-1, 1, 4, 0x7a7268, 120, 240); // hill: grey-brown stone
+
+  // Landmarks: one recognisable orientation point per region, placed
+  // deterministically (seeded) so every run finds the same world.
+  const quadPoint = (qx, qy, fx, fy) => ({
+    x: cx + qx * island.rx * fx,
+    y: cy + qy * island.ry * fy,
+  });
+  const landmarks = {
+    deadTree: quadPoint(1, -1, 0.55, 0.55), // big dead tree, forest
+    stoneCircle: quadPoint(-1, 1, 0.5, 0.5), // ring of standing stones, hill
+    vent: quadPoint(1, 1, 0.55, 0.5), // smoking volcanic vent, ash field
+    pier: { x: cx + island.rx * 0.35, y: cy + island.ry * 0.97 }, // old pier, south beach
+  };
+
   // Tufts of dune grass purely for looks, denser near the beach.
   const grassTufts = [];
   for (let i = 0; i < CONFIG.grassTuftCount; i++) {
@@ -117,10 +194,23 @@ export function generateWorld(seed) {
   return {
     island, pond, trees, rocks, bushes, fiberTufts, grassTufts, motes,
     flowers, mushrooms, driftwood, pebbles, shells, lilyPads,
+    regionPatches, landmarks,
     // Player wakes on the southern beach.
     spawn: { x: cx, y: cy + 620 },
     rng,
   };
+}
+
+// Open-world region of a world point (fix 6): beach ring first, then
+// the four quadrants. Used by the probe + shots to prove each frame
+// sits in a different region.
+export function regionAt(world, x, y) {
+  if (groundAt(world, x, y) === 1) return 'beach';
+  const { island } = world;
+  if (x >= island.cx && y < island.cy) return 'forest';
+  if (x < island.cx && y < island.cy) return 'meadow';
+  if (x >= island.cx && y >= island.cy) return 'volcanic';
+  return 'hill';
 }
 
 // 0 = deep sea, 1 = beach sand, 2 = grass. Used by movement + render.

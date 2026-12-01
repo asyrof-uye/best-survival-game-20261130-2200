@@ -116,6 +116,11 @@ export function updatePlayer(player, input, world, dt, isNight, raining, nearFir
   player.moving = mag > 0;
 
   let speed = player.speed * (raining ? cfg.rainSlowFactor : 1);
+  // Hunger slows you down (fix 6 — survival must be FELT): below 25
+  // hunger you walk at 75%, starving at 60%. Dash is a burst and is
+  // unaffected (it uses playerDashSpeed directly, below).
+  if (player.hunger <= 0) speed *= cfg.hungerStarveFactor;
+  else if (player.hunger < cfg.hungerSlowBelow) speed *= cfg.hungerSlowFactor;
 
   // Dash: a short eased burst along the current (or facing) direction,
   // leaving a fading ghost trail — the motion-blur equivalent.
@@ -161,12 +166,17 @@ export function updatePlayer(player, input, world, dt, isNight, raining, nearFir
   player.y = clamped.y;
 
   // Hunger always drains; starvation eats health. Cold bites at night
-  // away from firelight; firelight restores warmth.
+  // away from firelight; firelight restores warmth. Rain makes you
+  // WET (fix 6): warmth drains x1.5 in rain at night, and slowly even
+  // by day in rain, unless you are near fire.
   const hungerRate = isNight ? cfg.hungerDrainPerSecNight : cfg.hungerDrainPerSec;
   player.hunger = clamp(player.hunger - hungerRate * dt, 0, cfg.playerMaxHunger);
   if (player.hunger <= 0) player.health -= cfg.starveHealthDrainPerSec * dt;
   if (isNight && !nearFire) {
-    player.warmth = clamp(player.warmth - cfg.warmthDrainPerSecNight * dt, 0, cfg.playerMaxWarmth);
+    const wet = raining ? cfg.rainWetFactor : 1;
+    player.warmth = clamp(player.warmth - cfg.warmthDrainPerSecNight * wet * dt, 0, cfg.playerMaxWarmth);
+  } else if (!isNight && raining && !nearFire) {
+    player.warmth = clamp(player.warmth - cfg.dayRainWarmthDrainPerSec * dt, 0, cfg.playerMaxWarmth);
   } else if (nearFire) {
     player.warmth = clamp(player.warmth + cfg.warmthRegenPerSecNearFire * dt, 0, cfg.playerMaxWarmth);
   }
@@ -250,8 +260,8 @@ export function updateWolf(wolf, player, dt, firesLit, time) {
       wolf.orbitRadius = 210;
     }
   }
-  wolf.x = clamp(wolf.x, 40, 2360);
-  wolf.y = clamp(wolf.y, 40, 1760);
+  wolf.x = clamp(wolf.x, 40, CONFIG.worldWidth - 40);
+  wolf.y = clamp(wolf.y, 40, CONFIG.worldHeight - 40);
 }
 
 function steerToward(e, tx, ty, speed, dt) {

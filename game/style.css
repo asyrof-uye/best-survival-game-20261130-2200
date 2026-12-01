@@ -27,13 +27,32 @@ html, body { background: #0d0f14; font-family: "Trebuchet MS", Verdana, sans-ser
   position: absolute; inset: 0; opacity: 0; pointer-events: none; z-index: 6;
   background: radial-gradient(ellipse at center, transparent 55%, rgba(194, 46, 46, 0.55) 100%);
 }
+/* Cold vignette (fix 6 — survival must be FELT): an ice-blue edge
+   that closes in as warmth falls — the screen itself gets cold. */
+#cold-vignette {
+  position: absolute; inset: 0; opacity: 0; pointer-events: none; z-index: 6;
+  background: radial-gradient(ellipse at center, transparent 52%, rgba(90, 140, 255, 0.5) 100%);
+}
+/* Survival warning banner (fix 6): the most urgent low-stat danger,
+   under the message row, pulsing — never just a number dropping. */
+#survival-warning {
+  position: absolute; top: 196px; left: 50%; transform: translateX(-50%);
+  border-radius: 8px; color: #fff; font-size: 15px; font-weight: bold;
+  padding: 8px 16px; pointer-events: none; white-space: nowrap; z-index: 4;
+  animation: warnpulse 1.1s ease-in-out infinite;
+}
+#survival-warning.cold { background: rgba(30, 60, 140, 0.92); border: 2px solid #7fb8ff; }
+#survival-warning.hunger { background: rgba(140, 80, 10, 0.92); border: 2px solid #ffb347; }
+#survival-warning.hp { background: rgba(140, 20, 20, 0.92); border: 2px solid #ff6b6b; }
+@keyframes warnpulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
 /* Silhouette test: hide every DOM layer so only the black 3D shapes
    on white remain. */
 #game-wrap.silhouette #hud-top, #game-wrap.silhouette #hud-objective,
-#game-wrap.silhouette #hud-message, #game-wrap.silhouette #quest-panel,
+#game-wrap.silhouette #hud-message, #game-wrap.silhouette #survival-warning,
+#game-wrap.silhouette #quest-panel,
 #game-wrap.silhouette #hud-bottom, #game-wrap.silhouette #hud-bars, #game-wrap.silhouette #hint-bar,
 #game-wrap.silhouette #craft-panel, #game-wrap.silhouette #labels-layer,
-#game-wrap.silhouette #lightning-flash, #game-wrap.silhouette #hurt-vignette { display: none !important; }
+#game-wrap.silhouette #lightning-flash, #game-wrap.silhouette #hurt-vignette, #game-wrap.silhouette #cold-vignette { display: none !important; }
 
 /* Low-stat warning (survival-crafting): a vital under 30% pulses red
    so the player is warned long before it empties. */
@@ -41,21 +60,24 @@ html, body { background: #0d0f14; font-family: "Trebuchet MS", Verdana, sans-ser
 .vital.low .bar { border-color: #ff6b6b; animation: lowpulse 0.9s ease-in-out infinite; }
 @keyframes lowpulse { 0%, 100% { box-shadow: 0 0 0 rgba(255,107,107,0); } 50% { box-shadow: 0 0 8px rgba(255,107,107,0.9); } }
 
-/* --- top HUD --- */
+/* --- top HUD: ONE compact cluster (fix 6 — HUD consolidation) ---
+   The vitals are a single small panel, not three long bars: bars
+   120px (was 170px), labels 12px, tight padding. The whole top-left
+   cluster (vitals + goal line) must frame the game, not compete with it. */
 #hud-top {
   position: absolute; top: 0; left: 0; right: 0;
   display: flex; justify-content: space-between; align-items: flex-start;
-  padding: 10px 14px; pointer-events: none;
+  padding: 8px 12px; pointer-events: none;
 }
-#vitals { background: rgba(20, 16, 12, 0.82); border: 2px solid #6b4a2a; border-radius: 10px; padding: 8px 12px; }
-.vital { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
-.vital-label { width: 64px; color: #ffe9b0; font-size: 14px; font-weight: bold; }
-.bar { width: 170px; height: 14px; background: #241d16; border: 1px solid #6b4a2a; border-radius: 7px; overflow: hidden; }
+#vitals { background: rgba(20, 16, 12, 0.82); border: 2px solid #6b4a2a; border-radius: 10px; padding: 6px 10px; }
+.vital { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.vital-label { width: 52px; color: #ffe9b0; font-size: 12px; font-weight: bold; }
+.bar { width: 120px; height: 12px; background: #241d16; border: 1px solid #6b4a2a; border-radius: 6px; overflow: hidden; }
 .fill { height: 100%; transition: width 0.2s ease-out; }
 .fill.health { background: linear-gradient(#ff6b6b, #c22e2e); }
 .fill.hunger { background: linear-gradient(#ffb347, #d97b16); }
 .fill.warmth { background: linear-gradient(#7fd4ff, #2e7fc2); }
-.vital b { color: #fff; font-size: 14px; width: 30px; text-align: right; }
+.vital b { color: #fff; font-size: 12px; width: 26px; text-align: right; }
 #clock-box {
   display: flex; gap: 10px; align-items: center;
   background: rgba(20, 16, 12, 0.82); border: 2px solid #6b4a2a; border-radius: 10px;
@@ -72,7 +94,7 @@ html, body { background: #0d0f14; font-family: "Trebuchet MS", Verdana, sans-ser
 #hud-clock.day { color: #ffd166; }
 
 #hud-objective {
-  position: absolute; top: 96px; left: 14px; max-width: 560px;
+  position: absolute; top: 86px; left: 12px; max-width: 560px;
   background: rgba(20, 16, 12, 0.78); border-left: 4px solid #ff7a2f; border-radius: 6px;
   color: #ffe9b0; font-size: 15px; font-weight: bold; padding: 7px 12px; pointer-events: none;
 }
@@ -83,72 +105,137 @@ html, body { background: #0d0f14; font-family: "Trebuchet MS", Verdana, sans-ser
   pointer-events: none; white-space: nowrap; max-width: 1100px; overflow: hidden; text-overflow: ellipsis;
 }
 
-/* --- quest tracker (left column, under the message row) --- */
+/* --- quest tracker (left column, under the message row) ---
+   Fix 6 redesign (user correction): FOUR SEPARATE CARDS, not one
+   panel with four rows. The outer panel is now just a transparent
+   flex column with gaps; each card carries its own background,
+   border, rounded corners and shadow, so the missions read as four
+   stacked boxes. A finished card turns gold with a checkmark. */
 #quest-panel {
-  position: absolute; top: 198px; left: 14px; width: 300px;
-  background: rgba(20, 16, 12, 0.82); border: 2px solid #6b4a2a; border-radius: 10px;
-  padding: 8px 12px; pointer-events: none;
+  position: absolute; top: 176px; left: 12px; width: 264px;
+  background: none; border: none; box-shadow: none; padding: 0;
+  display: flex; flex-direction: column; gap: 6px; pointer-events: none;
 }
-#quest-panel h3 { color: #ffb347; font-size: 15px; letter-spacing: 1px; margin-bottom: 4px; }
-.quest-row { color: #ffe9b0; font-size: 14px; font-weight: bold; padding: 2px 0 0; display: flex; align-items: center; gap: 7px; }
-.quest-row b { color: #fff; font-size: 14px; }
-.quest-row.done { color: #a8e6a1; opacity: 0.85; }
-.quest-dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; border: 1px solid rgba(0,0,0,0.5); flex-shrink: 0; }
-/* One separate progress bar per quest (fix 5): a thin bar under each
-   quest line, filling with kills, in the quest's own colour. */
-.quest-bar { height: 6px; background: #241d16; border: 1px solid #6b4a2a; border-radius: 3px; overflow: hidden; margin: 2px 0 5px 18px; }
-.quest-fill { height: 100%; transition: width 0.2s ease-out; }
+/* Quest collapse (fix 6 — HUD consolidation): a small header button
+   over the cards; one tap folds all four cards away so the left
+   column shrinks to a single line. pointer-events auto: the panel
+   itself is pointer-events none (it must never block clicks). */
+#quest-toggle {
+  align-self: flex-start; pointer-events: auto; cursor: pointer;
+  background: rgba(12, 9, 7, 0.9); border: 2px solid #6b4a2a; border-radius: 8px;
+  color: #ffe9b0; font-size: 13px; font-weight: bold; padding: 4px 10px;
+  font-family: inherit;
+}
+#quest-panel.collapsed #quest-list { display: none; }
+#quest-list { display: flex; flex-direction: column; gap: 6px; }
+.quest-card {
+  background: rgba(12, 9, 7, 0.94); border: 2px solid #6b4a2a; border-radius: 10px;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.5);
+  padding: 6px 9px 7px;
+}
+.quest-card.done {
+  border-color: #ffb347;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 12px rgba(255, 179, 71, 0.55);
+}
+.quest-card-head { display: flex; align-items: center; gap: 8px; }
+.quest-icon { font-size: 17px; line-height: 1; flex-shrink: 0; }
+.quest-name { flex: 1; color: #ffe9b0; font-size: 13px; font-weight: bold; white-space: nowrap; overflow: hidden; }
+.quest-count { color: #fff; font-size: 14px; font-weight: bold; flex-shrink: 0; }
+.quest-card.done .quest-count { color: #a8e6a1; }
+/* Each card holds its OWN progress bar (fix 5, kept): a thick bar
+   under the card head, filling with kills, in the quest's own colour.
+   Fix 6: thicker (8px, was 6px), darker track, brighter border, and
+   the fill carries a top highlight — the 6px bars on the dark track
+   were unreadable over the bright storm scene. */
+.quest-bar { height: 8px; background: #0d0a08; border: 1px solid #8a6a3a; border-radius: 4px; overflow: hidden; margin: 6px 0 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.quest-fill { height: 100%; transition: width 0.2s ease-out; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 .quest-row.done + .quest-bar { opacity: 0.85; }
 
-/* --- weapon + skill bars (fix 5): one row above the inventory, both
-   bars on the LEFT so the open craft panel (right, from x=926) never
-   covers them. 4 slots each; readable at 300px as 4+4 slots. --- */
+/* --- ONE bottom action bar (fix 6 redesign + HUD consolidation):
+   the tool belt (6 tools) + the skill bar (4 skills) in a SINGLE row,
+   separated by a divider, in ONE visual language (same radius,
+   border, shadow, easing): the ACTIVE slot is BIGGER, RAISED and
+   GLOWING (it steps forward); idle slots are smaller and dimmer
+   (they sink back); switching slides and scales with a bezier ease,
+   never an instant jump. Slots are compact (78px tools / 84px skills)
+   so all ten fit one row: 6 tools (5x78 + 104 active + gaps) + divider
+   + 4 skills (3x84 + 104 active + gaps) ≈ 940px, ending at x≈954,
+   clear of the craft panel's left edge (926) — the panel is hidden
+   unless open, and when open it covers the right side by design. --- */
 #hud-bars {
-  position: absolute; bottom: 76px; left: 14px;
-  display: flex; gap: 10px; pointer-events: none; z-index: 4;
+  position: absolute; bottom: 62px; left: 12px;
+  display: flex; gap: 8px; pointer-events: none; z-index: 4;
 }
-#weapon-bar, #skill-bar { display: flex; gap: 6px; pointer-events: auto; }
+#weapon-bar, #skill-bar { display: flex; gap: 5px; align-items: flex-end; pointer-events: auto; }
+#weapon-bar { width: 530px; }
+#skill-bar { width: 384px; }
+.bar-divider {
+  width: 2px; background: rgba(255, 179, 71, 0.45); border-radius: 1px;
+  align-self: stretch; margin: 4px 2px; flex-shrink: 0;
+}
 .wslot, .sslot {
-  position: relative; height: 38px;
+  position: relative;
   background: rgba(20, 16, 12, 0.85); border: 2px solid #6b4a2a; border-radius: 8px;
-  color: #ffe9b0; font-size: 13px; font-weight: bold;
-  display: flex; align-items: center; gap: 5px; padding: 0 7px;
+  color: #ffe9b0; font-size: 12px; font-weight: bold;
+  display: flex; align-items: center; gap: 4px; padding: 0 6px;
   cursor: pointer; overflow: hidden;
+  /* One easing for the whole HUD system: the slot grows, lifts and
+     glows in 0.28s on a bezier curve — a switch reads as a physical
+     selector moving, not a class flipping. */
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease,
+    border-color 0.2s ease, background 0.2s ease, box-shadow 0.28s ease;
 }
-.wslot { width: 102px; }
-/* Skill slots are wider (fix 5, round 3): at 102px "Dash" truncated to
-   "Das…" next to the wide "Shift" key pill. */
-.sslot { width: 112px; }
+.wslot { width: 78px; height: 34px; }
+.sslot { width: 84px; height: 34px; }
 .wslot > *, .sslot > * { position: relative; z-index: 1; }
 .wslot-icon, .sslot-icon { font-size: 16px; line-height: 1; flex-shrink: 0; }
 .wslot-name, .sslot-name { flex: 1; white-space: nowrap; overflow: hidden; }
-.wslot-state { font-size: 10px; color: #c9b48f; text-transform: uppercase; flex-shrink: 0; }
+/* Damage number: the switcher is a loadout — every weapon shows what
+   it hits for. Locked slots show a padlock instead of a number. */
+.wslot-dmg { font-size: 12px; color: #ffd166; background: rgba(0, 0, 0, 0.4); border-radius: 4px; padding: 1px 5px; flex-shrink: 0; }
 .wslot.locked { opacity: 0.45; }
 .wslot.locked .wslot-icon { filter: grayscale(1); }
-.wslot.selected { border-color: #ffb347; background: rgba(201, 111, 46, 0.55); box-shadow: 0 0 8px rgba(255, 179, 71, 0.7); }
-.wslot.selected .wslot-state { color: #fff; }
+.wslot.locked .wslot-dmg { background: none; color: #c9b48f; font-size: 13px; padding: 1px 2px; }
+/* ACTIVE tool: bigger, raised, glowing ember — it steps forward out
+   of the row, with its use text ("Kapak · tebang pohon") shown. */
+.wslot.selected {
+  width: 104px; height: 44px; transform: translateY(-2px);
+  border-color: #ffb347;
+  background: linear-gradient(rgba(201, 111, 46, 0.8), rgba(201, 111, 46, 0.5));
+  box-shadow: 0 0 12px rgba(255, 179, 71, 0.8), 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+.wslot.selected .wslot-dmg { color: #fff; background: #c96f2e; }
 .sslot-key { font-size: 11px; color: #fff; background: #6b4a2a; border-radius: 4px; padding: 1px 5px; flex-shrink: 0; }
-.sslot.cooling { opacity: 0.8; }
+.sslot.cooling { opacity: 0.7; }
 /* While cooling the key pill hides and the seconds number takes its
    place — the two would overlap in the narrow slot. */
 .sslot.cooling .sslot-key { display: none; }
-.sslot.active { border-color: #9fd4ff; box-shadow: 0 0 8px rgba(159, 212, 255, 0.8); }
+/* ACTIVE skill (Iron Skin running / Power armed): bigger, raised and
+   glowing steel-blue — it stands out as RUNNING, not just bordered. */
+.sslot.active {
+  width: 104px; height: 44px; transform: translateY(-2px);
+  border-color: #9fd4ff;
+  background: linear-gradient(rgba(90, 140, 200, 0.6), rgba(40, 70, 120, 0.5));
+  box-shadow: 0 0 12px rgba(159, 212, 255, 0.8), 0 4px 0 rgba(0, 0, 0, 0.35);
+}
 .cd-overlay { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(8, 10, 16, 0.72); pointer-events: none; z-index: 0; }
 .cd-num { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); color: #fff; font-size: 15px; z-index: 2; }
 
-/* --- bottom HUD --- */
+/* --- bottom HUD: ONE thin inventory row (fix 6 — consolidation) ---
+   Small chips, only for items actually held; the row sits under the
+   action bar with the Craft/Sound buttons at the right. */
 #hud-bottom {
-  position: absolute; bottom: 34px; left: 0; right: 0;
+  position: absolute; bottom: 30px; left: 0; right: 0;
   display: flex; justify-content: space-between; align-items: flex-end;
-  padding: 0 14px; pointer-events: none;
+  padding: 0 12px; pointer-events: none;
 }
-#inventory-bar { display: flex; gap: 5px; flex-wrap: wrap; max-width: 1010px; }
+#inventory-bar { display: flex; gap: 4px; flex-wrap: wrap; max-width: 1010px; }
 .inv-chip {
-  background: rgba(20, 16, 12, 0.85); border: 2px solid #6b4a2a; border-radius: 8px;
-  color: #ffe9b0; font-size: 13px; padding: 5px 7px; display: flex; align-items: center; gap: 5px;
+  background: rgba(20, 16, 12, 0.85); border: 2px solid #6b4a2a; border-radius: 7px;
+  color: #ffe9b0; font-size: 11px; padding: 3px 5px; display: flex; align-items: center; gap: 4px;
 }
-.inv-chip.empty { opacity: 0.45; }
-.inv-chip b { color: #fff; font-size: 14px; }
+.inv-chip b { color: #fff; font-size: 12px; }
 .inv-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 #action-btns { display: flex; gap: 8px; pointer-events: auto; }
 #action-btns button, #start-btn, #restart-btn {
@@ -161,7 +248,11 @@ html, body { background: #0d0f14; font-family: "Trebuchet MS", Verdana, sans-ser
   position: absolute; bottom: 0; left: 0; right: 0; text-align: center;
   background: rgba(13, 15, 20, 0.85); color: #c9c9c9; font-size: 13px; padding: 6px;
   pointer-events: none;
+  /* Fades away after 12s of play (fix 6 — HUD consolidation): the
+     game must read as a GAME first, the key list second. */
+  transition: opacity 1.2s ease;
 }
+#hint-bar.faded { opacity: 0; }
 
 /* --- crafting panel --- */
 #craft-panel {
@@ -171,30 +262,32 @@ html, body { background: #0d0f14; font-family: "Trebuchet MS", Verdana, sans-ser
   /* Fully opaque now (was 0.94): the panel covers the action buttons at
      the bottom-right, and any translucency lets their text ghost through. */
   background: #14100c; border: 2px solid #ffb347; border-radius: 12px;
-  color: #ffe9b0; padding: 12px 14px;
+  color: #ffe9b0; padding: 10px 12px;
 }
 /* While the panel is open it covers the bottom-right; the footer hint
    bar would be clipped behind it, so hide it instead. */
 body.craft-open #hint-bar { display: none; }
-.panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-.panel-head h2 { font-size: 20px; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.panel-head h2 { font-size: 18px; }
 #craft-close { background: none; border: none; color: #ffe9b0; font-size: 18px; cursor: pointer; }
-/* Tight rows: all 8 recipes + the note must fit inside the panel's
+/* Tight rows: all 10 recipes + the note must fit inside the panel's
    max-height without scrolling, or the note gets cut off. Every row is
    the same compact two-line layout (fix 5, round 3): name + cost +
-   button on one line, the short desc below. */
-.craft-row { border-top: 1px solid #6b4a2a; padding: 4px 0; display: flex; flex-direction: column; gap: 1px; }
+   button on one line, the short desc below. Fix 6: two new tools
+   (rod, hoe) took the panel to 10 rows and pushed the note below the
+   fold (scroll 81) — rows tightened ~12px each to win it back. */
+.craft-row { border-top: 1px solid #6b4a2a; padding: 3px 0; display: flex; flex-direction: column; gap: 0; }
 .craft-wline { display: flex; align-items: center; gap: 8px; }
-.craft-wline b { font-size: 15px; white-space: nowrap; }
-.craft-wline i { flex: 1; font-size: 13px; color: #ffb347; font-style: normal; text-align: right; white-space: nowrap; }
-.craft-wline button { margin-top: 0; padding: 4px 10px; white-space: nowrap; }
-.craft-row span { font-size: 13px; color: #e8d9b0; }
+.craft-wline b { font-size: 14px; white-space: nowrap; }
+.craft-wline i { flex: 1; font-size: 12px; color: #ffb347; font-style: normal; text-align: right; white-space: nowrap; }
+.craft-wline button { margin-top: 0; padding: 3px 8px; white-space: nowrap; }
+.craft-row span { font-size: 12px; color: #e8d9b0; }
 .craft-row b { font-size: 16px; color: #fff; }
 .craft-row span { font-size: 14px; color: #e8d9b0; }
 .craft-row i { font-size: 14px; color: #ffb347; font-style: normal; }
 .craft-row button {
   margin-top: 2px; background: #c96f2e; color: #fff; border: 2px solid #ffb347;
-  border-radius: 6px; font-size: 14px; font-weight: bold; padding: 5px 10px; cursor: pointer;
+  border-radius: 6px; font-size: 13px; font-weight: bold; padding: 3px 8px; cursor: pointer;
 }
 .craft-row button:disabled { background: #4a4038; border-color: #6b4a2a; color: #b0a898; cursor: not-allowed; }
 .craft-row.disabled { opacity: 0.75; }

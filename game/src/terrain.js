@@ -62,8 +62,10 @@ export function buildTerrain(world) {
   const { island, pond } = world;
 
   // --- sea: one big disc; fog + the horizon do the rest ---
+  // Radius scales with the world (fix 6: the 2600 disc no longer
+  // covers a 3400-wide island's corners).
   const seaMat = new THREE.MeshStandardMaterial({ color: 0x1a5a8a, roughness: 0.35, metalness: 0.05 });
-  const sea = new THREE.Mesh(new THREE.CircleGeometry(2600, 48), seaMat);
+  const sea = new THREE.Mesh(new THREE.CircleGeometry(Math.max(island.rx, island.ry) * 1.9, 48), seaMat);
   sea.geometry.rotateX(-Math.PI / 2);
   sea.position.set(island.cx, 0, island.cy);
   sea.receiveShadow = true;
@@ -86,16 +88,135 @@ export function buildTerrain(world) {
   group.add(grass);
 
   // --- pond: still blue disc on the grass + lily pads ---
-  const pondMat = new THREE.MeshStandardMaterial({ color: 0x2a7a9a, roughness: 0.25, metalness: 0.05 });
+  // Fix 6: the pond read as a flat blue sticker. Now it is WATER:
+  // a slightly glossier surface + a sand rim grounding it + three
+  // expanding ripple rings + a slow-drifting sun glint, all animated
+  // in syncSway() so the water moves while the hero walks past it.
+  const pondMat = new THREE.MeshStandardMaterial({ color: 0x2a7a9a, roughness: 0.15, metalness: 0.1 });
   const pondMesh = new THREE.Mesh(new THREE.CircleGeometry(pond.r, 32), pondMat);
   pondMesh.geometry.rotateX(-Math.PI / 2);
   pondMesh.position.set(pond.x, GRASS_Y + 0.4, pond.y);
   pondMesh.receiveShadow = true;
   group.add(pondMesh);
+  // Sand rim: the water meets the grass through a beach edge, not a cut.
+  const pondRim = new THREE.Mesh(
+    new THREE.RingGeometry(pond.r * 0.98, pond.r + 14, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0xd8c090, roughness: 0.95 }),
+  );
+  pondRim.position.set(pond.x, GRASS_Y + 0.3, pond.y);
+  pondRim.receiveShadow = true;
+  group.add(pondRim);
+  // Ripple rings: three rings expanding from small to pond-size, fading
+  // out, looped with phase offsets — the water is always moving.
+  const rippleMat = new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
+  const pondRipples = [];
+  for (let i = 0; i < 3; i++) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 32).rotateX(-Math.PI / 2), rippleMat.clone());
+    ring.position.set(pond.x, GRASS_Y + 0.55, pond.y);
+    ring.visible = true;
+    group.add(ring);
+    pondRipples.push(ring);
+  }
+  // Sun glint: a soft additive ellipse drifting slowly across the
+  // surface — the shine that says "water" at a glance.
+  const pondGlint = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }),
+  );
+  pondGlint.scale.set(46, 1, 20);
+  pondGlint.position.set(pond.x, GRASS_Y + 0.6, pond.y);
+  group.add(pondGlint);
   const lilyMat = new THREE.MeshStandardMaterial({ color: 0x3a7a2e, roughness: 0.9 });
   const lilies = instanced(new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2), lilyMat, world.lilyPads.length);
   world.lilyPads.forEach((lp, i) => setInstance(lilies, i, lp.x, GRASS_Y + 0.7, lp.y, lp.rot, 14 * lp.s, 1, 10 * lp.s));
   group.add(lilies);
+
+  // --- region ground patches (fix 6, open world): one InstancedMesh
+  // of flat discs, per-instance colour = the region's ground tint.
+  // Forest dark green, meadow bright green, volcanic dark ash, hill
+  // grey-brown — a shot alone must say which region the hero is in.
+  const regionPatchMesh = instanced(
+    new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }),
+    world.regionPatches.length, { receive: true },
+  );
+  world.regionPatches.forEach((pt, i) => {
+    setInstance(regionPatchMesh, i, pt.x, GRASS_Y + 0.1, pt.y, 0, pt.r, 1, pt.r * 0.75);
+    regionPatchMesh.setColorAt(i, new THREE.Color(pt.color));
+  });
+  regionPatchMesh.instanceColor.needsUpdate = true;
+  group.add(regionPatchMesh);
+
+  // --- landmarks (fix 6): one recognisable orientation point per
+  // region, built from the same primitives as everything else.
+  const lm = world.landmarks;
+  // Dead tree (forest): a tall bare trunk + three bare branches, no
+  // leaves at all — it reads as dead from any angle.
+  {
+    const gy = groundHeightAt(world, lm.deadTree.x, lm.deadTree.y);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(4, 7, 70, 8), MAT.woodDark);
+    trunk.position.set(lm.deadTree.x, gy + 35, lm.deadTree.y);
+    trunk.castShadow = true; trunk.receiveShadow = true;
+    group.add(trunk);
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2 + 0.5;
+      const br = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.4, 26, 6), MAT.woodDark);
+      br.position.set(lm.deadTree.x + Math.cos(a) * 10, gy + 62, lm.deadTree.y + Math.sin(a) * 10);
+      br.rotation.z = Math.cos(a) * 0.9;
+      br.rotation.x = -Math.sin(a) * 0.9;
+      br.castShadow = true;
+      group.add(br);
+    }
+  }
+  // Stone circle (hill): eight standing stones in a ring.
+  {
+    const gy = groundHeightAt(world, lm.stoneCircle.x, lm.stoneCircle.y);
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const st = new THREE.Mesh(new THREE.DodecahedronGeometry(7, 0), MAT.rock);
+      st.position.set(lm.stoneCircle.x + Math.cos(a) * 42, gy + 7, lm.stoneCircle.y + Math.sin(a) * 42);
+      st.scale.set(1, 1.9, 1);
+      st.rotation.y = a;
+      st.castShadow = true; st.receiveShadow = true;
+      group.add(st);
+    }
+  }
+  // Volcanic vent (ash field): a dark cone with an ember ring at its
+  // base; the smoke itself is particles spawned by game.js.
+  {
+    const gy = groundHeightAt(world, lm.vent.x, lm.vent.y);
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(30, 34, 10),
+      new THREE.MeshStandardMaterial({ color: 0x2a2422, roughness: 1 }),
+    );
+    cone.position.set(lm.vent.x, gy + 17, lm.vent.y);
+    cone.castShadow = true; cone.receiveShadow = true;
+    group.add(cone);
+    const ember = new THREE.Mesh(
+      new THREE.RingGeometry(26, 34, 20).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xff7010, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    ember.position.set(lm.vent.x, gy + 1, lm.vent.y);
+    group.add(ember);
+  }
+  // Old pier (south beach): six weathered planks reaching into the sea.
+  {
+    for (let k = 0; k < 6; k++) {
+      const px = lm.pier.x + (k - 2.5) * 0; // single-file pier, south
+      const py = lm.pier.y + k * 22;
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(34, 3, 18), MAT.woodDark);
+      plank.position.set(px, 7, py);
+      plank.castShadow = true; plank.receiveShadow = true;
+      group.add(plank);
+    }
+    // Two posts at the pier's end, in the water.
+    for (const dx of [-14, 14]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 16, 6), MAT.woodDark);
+      post.position.set(lm.pier.x + dx, 8, lm.pier.y + 5 * 22);
+      post.castShadow = true;
+      group.add(post);
+    }
+  }
 
   // --- grass patches: two tones of flat discs, for ground variation ---
   const patchGeo = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
@@ -106,25 +227,53 @@ export function buildTerrain(world) {
   world.grassPatchesDark.forEach((pt, i) => setInstance(patchDark, i, pt.x, GRASS_Y + 0.25, pt.y, pt.rot, pt.r, 1, pt.r * 0.7));
   group.add(patchDark);
 
-  // --- trees: trunk + two foliage cones, one InstancedMesh each ---
+  // --- trees: trunk + two foliage cones + a crown ball, one
+  // InstancedMesh each ---
+  // Fix 6: the two stacked cones read as flat stickers from the 45°
+  // camera — every tree the same silhouette. Now each tree has a
+  // THIRD canopy volume (a crown ball on top, offset to one side so
+  // the crown is asymmetric) and per-instance colour variation (three
+  // greens, seeded), so no two trees match. The crown + high cone
+  // also sway gently in syncSway(); the trunk + low cone stay put.
   const treeGeo = {
     trunk: new THREE.CylinderGeometry(3.2, 4.2, 16, 8),
     low: new THREE.ConeGeometry(11, 20, 8),
     high: new THREE.ConeGeometry(8, 14, 8),
+    crown: new THREE.SphereGeometry(6.5, 10, 8),
   };
+  const leafLight = new THREE.MeshStandardMaterial({ color: 0x3f8040, roughness: 0.95 });
   const treeMesh = {
     trunk: instanced(treeGeo.trunk, MAT.trunk, world.trees.length, { shadow: true }),
     low: instanced(treeGeo.low, MAT.leaf, world.trees.length, { shadow: true }),
     high: instanced(treeGeo.high, MAT.leafDark, world.trees.length, { shadow: true }),
+    crown: instanced(treeGeo.crown, leafLight, world.trees.length, { shadow: true }),
   };
+  // Per-instance greens: the material colour is the base; the instance
+  // colour multiplies it, so the three tints below are subtle shifts,
+  // never a different tree species.
+  const treeTints = [new THREE.Color(0xffffff), new THREE.Color(0xd8e8c8), new THREE.Color(0xc0d8b0)];
   const placeTree = (t, i, scale) => {
     const gy = groundHeightAt(world, t.x, t.y);
     setInstance(treeMesh.trunk, i, t.x, gy + 8 * scale, t.y, t.rot, scale, scale, scale);
     setInstance(treeMesh.low, i, t.x, gy + 22 * scale, t.y, t.rot, scale, scale, scale);
     setInstance(treeMesh.high, i, t.x, gy + 34 * scale, t.y, t.rot, scale, scale, scale);
+    // Crown ball: offset to one side (+X, rotated by the tree's own
+    // rot) so the silhouette is asymmetric, never a centred lollipop.
+    const cox = Math.cos(t.rot) * 3 * scale;
+    const coz = Math.sin(t.rot) * 3 * scale;
+    setInstance(treeMesh.crown, i, t.x + cox, gy + 42 * scale, t.y + coz, t.rot, scale, scale * 0.85, scale);
   };
-  world.trees.forEach((t, i) => placeTree(t, i, t.s));
-  group.add(treeMesh.trunk, treeMesh.low, treeMesh.high);
+  world.trees.forEach((t, i) => {
+    placeTree(t, i, t.s);
+    const tint = treeTints[Math.floor(t.hue * treeTints.length) % treeTints.length];
+    treeMesh.low.setColorAt(i, tint);
+    treeMesh.high.setColorAt(i, tint);
+    treeMesh.crown.setColorAt(i, tint);
+  });
+  treeMesh.low.instanceColor.needsUpdate = true;
+  treeMesh.high.instanceColor.needsUpdate = true;
+  treeMesh.crown.instanceColor.needsUpdate = true;
+  group.add(treeMesh.trunk, treeMesh.low, treeMesh.high, treeMesh.crown);
 
   // --- rocks: grey dodecahedrons ---
   const rockMesh = instanced(new THREE.DodecahedronGeometry(9, 0), MAT.rock, world.rocks.length, { shadow: true });
@@ -163,11 +312,21 @@ export function buildTerrain(world) {
   group.add(fiberMesh);
 
   // --- grass tufts: 480 small cones, the ground's texture ---
-  const grassTuftMesh = instanced(new THREE.ConeGeometry(2.5, 9, 5), new THREE.MeshStandardMaterial({ color: 0x558f45, roughness: 0.95 }), world.grassTufts.length);
+  // Fix 6: one flat green + no motion read as a printed carpet. Now
+  // three greens (per-instance colour) + a gentle wind sway in
+  // syncSway(). The cone geometry is translated so its BASE sits at
+  // the origin — the sway tilts each tuft around its foot, never
+  // around its middle (a tuft that wobbles around its centre looks
+  // broken, not windy).
+  const tuftGeo = new THREE.ConeGeometry(2.5, 9, 5).translate(0, 4.5, 0);
+  const grassTuftMesh = instanced(tuftGeo, new THREE.MeshStandardMaterial({ color: 0x558f45, roughness: 0.95 }), world.grassTufts.length);
+  const tuftTints = [new THREE.Color(0xffffff), new THREE.Color(0xc8e8b0), new THREE.Color(0x9ac888)];
   world.grassTufts.forEach((t, i) => {
     const gy = groundHeightAt(world, t.x, t.y);
-    setInstance(grassTuftMesh, i, t.x, gy + 4 * t.s, t.y, t.rot, t.s, t.s, t.s);
+    setInstance(grassTuftMesh, i, t.x, gy, t.y, t.rot, t.s, t.s, t.s);
+    grassTuftMesh.setColorAt(i, tuftTints[i % tuftTints.length]);
   });
+  grassTuftMesh.instanceColor.needsUpdate = true;
   group.add(grassTuftMesh);
 
   // --- decor: flowers, mushrooms, driftwood, pebbles, shells ---
@@ -249,6 +408,7 @@ export function buildTerrain(world) {
         treeMesh.trunk.instanceMatrix.needsUpdate = true;
         treeMesh.low.instanceMatrix.needsUpdate = true;
         treeMesh.high.instanceMatrix.needsUpdate = true;
+        treeMesh.crown.instanceMatrix.needsUpdate = true;
         dirty = true;
       }
     });
@@ -279,5 +439,54 @@ export function buildTerrain(world) {
     return dirty;
   }
 
-  return { group, syncNodes, motes, moteMat };
+  // --- wind + water motion (fix 6): the world must feel ALIVE while
+  // the hero walks, not like a printed carpet. Called every frame from
+  // render.js with the game time. Cheap: ~540 matrix composes + 3
+  // small instance uploads per frame; the sway is a tilt around each
+  // tuft's foot and a slide of each crown (the trunk never moves).
+  // Chopped trees (hp 0) are skipped — syncNodes owns their zero scale.
+  function setInstanceTilt(mesh, i, x, y, z, rotX, rotY, rotZ, sx, sy, sz) {
+    _e.set(rotX, rotY, rotZ);
+    _q.setFromEuler(_e);
+    _p.set(x, y, z);
+    _s.set(sx, sy, sz);
+    _m.compose(_p, _q, _s);
+    mesh.setMatrixAt(i, _m);
+  }
+  function syncSway(time) {
+    // Tree crowns drift in the wind (high cone + crown ball only).
+    world.trees.forEach((t, i) => {
+      if (t.hp <= 0) return;
+      const gy = groundHeightAt(world, t.x, t.y);
+      const ox = Math.sin(time * 0.8 + t.sway) * 1.3 * t.s;
+      const oz = Math.cos(time * 0.7 + t.sway) * 0.9 * t.s;
+      setInstance(treeMesh.high, i, t.x + ox, gy + 34 * t.s, t.y + oz, t.rot, t.s, t.s, t.s);
+      const cox = Math.cos(t.rot) * 3 * t.s;
+      const coz = Math.sin(t.rot) * 3 * t.s;
+      setInstance(treeMesh.crown, i, t.x + cox + ox, gy + 42 * t.s, t.y + coz + oz, t.rot, t.s, t.s * 0.85, t.s);
+    });
+    treeMesh.high.instanceMatrix.needsUpdate = true;
+    treeMesh.crown.instanceMatrix.needsUpdate = true;
+    // Grass tufts tilt around their foot, each on its own phase.
+    world.grassTufts.forEach((t, i) => {
+      const gy = groundHeightAt(world, t.x, t.y);
+      const rz = Math.sin(time * 1.3 + t.rot) * 0.06;
+      const rx = Math.cos(time * 1.1 + t.rot) * 0.04;
+      setInstanceTilt(grassTuftMesh, i, t.x, gy, t.y, rx, t.rot, rz, t.s, t.s, t.s);
+    });
+    grassTuftMesh.instanceMatrix.needsUpdate = true;
+    // Pond ripples: three rings expanding and fading, looped.
+    for (let i = 0; i < pondRipples.length; i++) {
+      const ph = (time * 0.22 + i / 3) % 1;
+      const s = pond.r * (0.15 + 0.85 * ph);
+      pondRipples[i].scale.set(s, 1, s);
+      pondRipples[i].material.opacity = 0.32 * (1 - ph);
+    }
+    // Sun glint drifts slowly across the water.
+    pondGlint.position.x = pond.x + Math.sin(time * 0.12) * 40;
+    pondGlint.position.z = pond.y + Math.cos(time * 0.09) * 25;
+    pondGlint.material.opacity = 0.14 + 0.05 * Math.sin(time * 0.5);
+  }
+
+  return { group, syncNodes, syncSway, motes, moteMat };
 }

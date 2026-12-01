@@ -58,7 +58,10 @@ function spawnMonsterAt(game, kind, angleRad, radius) {
 // Fix 2: pick the tree with the MOST neighbours in 320px, not the one
 // closest to the island centre — the day cover should sit in a dense
 // cluster, not in the middle of an empty field.
-function inlandTree(game) {
+// Fix 6 (open world): an optional quadrant filter (qx, qy = sign of
+// x/y relative to the island centre) so each shot stages in its own
+// region — day in the NW meadow, night at the NE forest edge.
+function inlandTree(game, qx = 0, qy = 0) {
   const cx = game.world.island.cx;
   const cy = game.world.island.cy;
   const nodes = [...game.world.trees, ...game.world.rocks, ...game.world.bushes];
@@ -67,6 +70,8 @@ function inlandTree(game) {
   let bestD = Infinity;
   for (const t of game.world.trees) {
     if (groundAt(game.world, t.x, t.y) !== 2) continue;
+    if (qx !== 0 && Math.sign(t.x - cx) !== qx) continue;
+    if (qy !== 0 && Math.sign(t.y - cy) !== qy) continue;
     let neighbours = 0;
     for (const n of nodes) {
       if (n !== t && dist(t.x, t.y, n.x, n.y) < 320) neighbours++;
@@ -105,17 +110,19 @@ export function applyShot(game, name) {
 
   if (name === 'day') {
     setCycle(game, 1, false, 0.3);
-    giveInventory(game, { wood: 6, stone: 4, berry: 3, fiber: 2, spear: 1 });
-    // Fix 5: the hero holds the spear he owns (the weapon bar shows
-    // Spear ACTIVE + Bow/Sword/Axe locked) — before this round the
-    // spear showed even with spear: 0 in the inventory.
-    game.selectedWeapon = 'spear';
+    giveInventory(game, { wood: 6, stone: 4, berry: 3, fiber: 2, axe: 1 });
+    // Fix 6: the hero holds the AXE he owns and chops with it — the
+    // day cover shows a SURVIVAL TOOL in use (axe: 2 hits, +5 wood),
+    // and the tool belt shows Axe ACTIVE + the other tools locked.
+    // The shot stages in the NW MEADOW (open grass + pond region),
+    // not a generic centre field.
+    game.selectedWeapon = 'axe';
     // Player NORTH-EAST of an inland pine with a half-chopped trunk,
     // campfire nearby on the grass, wolf watching from the treeline —
     // all in frame. The hero stands north-east of the tree so he faces
     // south-west (toward the tree AND the camera): the cover shot shows
-    // his FRONT (face, cloak, spear), not his back.
-    const tree = inlandTree(game);
+    // his FRONT (face, cloak, axe), not his back.
+    const tree = inlandTree(game, -1, -1);
     const spot = landSpot(game, tree.x + 60, tree.y - 40);
     p.x = spot.x;
     p.y = spot.y;
@@ -143,7 +150,11 @@ export function applyShot(game, name) {
     // Fix 4: deer fully in frame — the seeded world left one half-cut
     // at the left edge. All four deer are placed clearly inside the
     // view, grazing on open grass.
-    const deerSpots = [[-380, -200], [420, 180], [-300, 260], [350, -260]];
+    // Fix 6: the fourth deer moved from top-right (350,-260) to
+    // bottom-right (400,230) — the bottom-right quadrant was the
+    // emptiest part of the day cover (bare grass), while the top-right
+    // already had the wolf + pines.
+    const deerSpots = [[-380, -200], [420, 180], [-300, 260], [400, 230]];
     game.deer.forEach((d, i) => {
       const s = landSpot(game, p.x + deerSpots[i][0], p.y + deerSpots[i][1]);
       d.x = s.x; d.y = s.y;
@@ -153,6 +164,15 @@ export function applyShot(game, name) {
   } else if (name === 'night') {
     setCycle(game, 2, true, 0.35);
     giveInventory(game, { wood: 8, stone: 5, berry: 2, fiber: 3, torch: 1, spear: 1, meat: 1 });
+    // Fix 6: the night shot stages at the NE FOREST EDGE (dense pines,
+    // dark ground) — a different region from the day meadow — and the
+    // hero is FREEZING (warmth 4, was 88): the cold vignette + the
+    // warning banner + the low warmth bar show survival pressure in
+    // the still itself, not just in numbers.
+    const edgeTree = inlandTree(game, 1, -1);
+    const edge = landSpot(game, edgeTree.x + 140, edgeTree.y + 90);
+    p.x = edge.x;
+    p.y = edge.y;
     // Fix 5 (round 2): closer still — (p.x-85, p.y+75), ~110 units from
     // the hero. The first fix-5 position (-120, +110) landed near the
     // bottom edge and read as a tiny candle; this one sits clearly in
@@ -165,7 +185,7 @@ export function applyShot(game, name) {
     p.y = ps.y;
     p.health = 82;
     p.hunger = 61;
-    p.warmth = 88;
+    p.warmth = 4;
     // Fix 3: the hero faces the fire — and the pack beyond it — so the
     // shot reads as a CONFRONTATION: survivor, firelight, wolves.
     p.angle = Math.atan2(fire.y - p.y, fire.x - p.x);
@@ -195,7 +215,10 @@ export function applyShot(game, name) {
     nw1.state = 'stalk'; nw1.stateTime = -5; nw1.orbitRadius = 175;
     const nw2 = spawnMonsterAt(game, 'wolf', -2.3, 170);
     nw2.state = 'stalk'; nw2.stateTime = -5; nw2.orbitRadius = 175;
-    const no1 = spawnMonsterAt(game, 'orc', 4.4, 380);
+    // Fix 6: the orc starts at 330 (was 380) — at 380 it landed as a
+    // small dark smudge at the top edge; closer it reads as a brute
+    // with red eyes while still mid-approach, not on top of the hero.
+    const no1 = spawnMonsterAt(game, 'orc', 4.4, 330);
     no1.state = 'stalk'; no1.stateTime = -5;
     game.showMessage('Night 2 — the ash wolves are hunting. Stay near the fire!', 8);
   } else if (name === 'craft') {
@@ -214,7 +237,10 @@ export function applyShot(game, name) {
     // label pill (pyre.x ± ~110px) clears both the player and the panel.
     // Pyre at +125 (was +150): the pill's right edge must clear the
     // craft panel's left edge (screen x 926) with margin.
-    const centre = landSpot(game, game.world.island.cx + 80, game.world.island.cy - 60);
+    // Fix 6: the craft shot stages in the SE VOLCANIC ash field (dark
+    // ground, coal, thin smoke) — the pyre belongs by the vent, and
+    // the shot proves a third region.
+    const centre = landSpot(game, game.world.island.cx + 420, game.world.island.cy + 320);
     p.x = centre.x - 40;
     p.y = centre.y;
     p.angle = 0;
@@ -236,11 +262,15 @@ export function applyShot(game, name) {
     // bar shows Ember on cooldown — the skill reads in the still.
     game.selectedWeapon = 'sword';
     game.skills.ember.cd = CONFIG.skills.ember.cd;
-    // Player by the pond, spear raised, a slain wolf's meat on the ground.
-    // Fix 2: staged ~120px further south than v1 so the camera top
-    // lands on grass/beach instead of open sea — the top of the frame
-    // was a ~30% empty dark band. The pond stays in frame, top-left.
-    const ps = landSpot(game, game.world.pond.x + game.world.pond.r + 60, game.world.pond.y + 160);
+    // Player on the SOUTH-EAST BEACH (fix 6 — open world): sand +
+    // waves + driftwood, the fourth region in four shots. The old
+    // staging sat by the pond; the beach puts the storm on the edge
+    // of the world with the sea behind it. landSpot clamps every
+    // staged position onto the island, never into the sea.
+    const isle = game.world.island;
+    const ps = landSpot(game,
+      isle.cx + Math.cos(0.7) * isle.rx * 0.96,
+      isle.cy + Math.sin(0.7) * isle.ry * 0.96);
     p.x = ps.x;
     p.y = ps.y;
     buildCampfireAt(game, p.x - 160, p.y + 90, true, 45);
@@ -294,8 +324,14 @@ export function applyShot(game, name) {
     // — at 240 it sat at the pond's edge as a ~40px smudge; at 190 it
     // is clearly in frame, nearer the hero, with the hourglass + legs
     // readable.
-    const sp1 = spawnMonsterAt(game, 'spider', 3.2, 190);
-    sp1.state = 'stalk'; sp1.stateTime = -5; sp1.orbitRadius = 170;
+    // Fix 6: closer again (radius 150, orbit 140, angle 3.1) — at 190
+    // the thumbnail still read "dark blob with an orange mark" first
+    // and "spider" second. At 150, with drawScale 2.6 + the bigger
+    // hourglass, the spider is the second-largest monster in the
+    // frame and its 8 legs + hourglass name it at 300px. It stays
+    // apart from the orc (upper-right) and the fire (lower-left).
+    const sp1 = spawnMonsterAt(game, 'spider', 3.1, 150);
+    sp1.state = 'stalk'; sp1.stateTime = -5; sp1.orbitRadius = 140;
     p.health = 68;
     p.hunger = 52;
     p.warmth = 71;

@@ -73,6 +73,9 @@ export class Game {
     this.particles = [];
     this.floatTexts = [];
     this.projectiles = []; // arrows + ember fireballs (pooled render, no alloc/shot)
+    this.plots = []; // farm plots (fix 6): {x, y, stage 0-3, t}
+    this.fishing = null; // active cast (fix 6): {x, y, t} — bobber in the water
+    this.startedAt = null; // game time when the current run started (hint fade)
     // Hero skills (fix 5): cooldowns only, no mana. Dash mirrors the
     // player's dash cooldown; the rest tick down here.
     this.skills = {
@@ -117,7 +120,7 @@ export class Game {
   }
 
   freshInventory() {
-    return { wood: 0, stone: 0, fiber: 0, berry: 0, fish: 0, meat: 0, torch: 0, bow: 0, sword: 0, spear: 0, axe: 0, meal: 0 };
+    return { wood: 0, stone: 0, fiber: 0, berry: 0, fish: 0, meat: 0, torch: 0, bow: 0, sword: 0, spear: 0, axe: 0, rod: 0, hoe: 0, meal: 0 };
   }
 
   // --- HUD wiring ---
@@ -128,6 +131,14 @@ export class Game {
     $('craft-close').addEventListener('click', () => this.setCraftOpen(false));
     $('mute-btn').addEventListener('click', () => this.toggleMute());
     $('craft-btn').addEventListener('click', () => this.setCraftOpen(!this.craftOpen));
+    // Quest collapse (fix 6 — HUD consolidation): the quest cards can
+    // be folded away with one tap so the left column shrinks to a
+    // single header; default is shown, the toggle only hides.
+    $('quest-toggle').addEventListener('click', () => {
+      const panel = $('quest-panel');
+      const collapsed = panel.classList.toggle('collapsed');
+      $('quest-toggle').textContent = collapsed ? 'Misi ▸' : 'Misi ▾';
+    });
     $('title-screen').addEventListener('click', (e) => {
       if (e.target.id === 'title-screen') this.startGame();
     });
@@ -158,6 +169,7 @@ export class Game {
     this.sounds.unlock();
     this.reset();
     this.state = 'playing';
+    this.startedAt = this.time;
     $('title-screen').classList.add('hidden');
     $('end-screen').classList.add('hidden');
     this.showMessage('Day 1 — Gather wood, stone and berries before dark.', 5);
@@ -218,10 +230,10 @@ export class Game {
       if (id === 'meal') this.mealsCooked++;
       this.showMessage(`${RECIPE_INFO[id].name} crafted.`, 2.5);
       spawnFloatText(this.floatTexts, this.player.x, this.player.y - 30, `+1 ${RECIPE_INFO[id].name}`, '#ffe9a8');
-      // A crafted weapon goes straight into the hand.
-      if (CONFIG.weapons[id]) {
+      // A crafted tool goes straight into the hand.
+      if (CONFIG.toolOrder.includes(id)) {
         this.selectedWeapon = id;
-        this.showMessage(`${RECIPE_INFO[id].name} crafted — selected. Press Tab to switch weapons.`, 3);
+        this.showMessage(`${RECIPE_INFO[id].name} crafted — selected. Press Tab to switch tools.`, 3);
       }
     }
     this.renderCraftPanel();
@@ -318,6 +330,8 @@ export class Game {
       particles: this.particles,
       floatTexts: this.floatTexts,
       projectiles: this.projectiles,
+      fishing: this.fishing,
+      plots: this.plots,
       weapon: this.selectedWeapon,
       ironActive: this.skills.iron.active > 0,
       powerArmed: this.skills.power.armed,
@@ -461,6 +475,45 @@ export class Game {
       for (const s of this.structures) {
         if (s.kind === 'pyre' && !s.lit) spawnParticles(this.particles, s.x, s.y - 20, 'rgba(200,200,200,0.5)', 1, 20);
       }
+      // The volcanic vent smokes too — a landmark that breathes.
+      const vent = this.world.landmarks?.vent;
+      if (vent) spawnParticles(this.particles, vent.x, vent.y - 20, 'rgba(160,160,160,0.6)', 1, 30);
+    }
+
+    // Fishing: the cast waits, then the bobber dips and the fish bites.
+    if (this.fishing) {
+      this.fishing.t -= dt;
+      if (this.fishing.t <= 0) {
+        const f = this.fishing;
+        this.fishing = null;
+        p.inventory.fish += CONFIG.fishRodYield;
+        this.stats.gathered += CONFIG.fishRodYield;
+        this.sounds.pickup();
+        spawnParticles(this.particles, f.x, f.y, '#7fb8d8', 10, 100);
+        spawnFloatText(this.floatTexts, p.x, p.y - 30, `+${CONFIG.fishRodYield} Fish`, '#7fb8d8');
+        this.showMessage('Caught a fish! Cook it at a fire for a real meal.', 3);
+        this.updateHud(true);
+      }
+    }
+
+    // Farm plots grow one stage per plotGrowSec (sprout -> grown ->
+    // ready). Growth is real time in the world, not a menu timer.
+    for (const pl of this.plots) {
+      if (pl.stage >= 1 && pl.stage < 3) {
+        pl.t += dt;
+        if (pl.t >= CONFIG.plotGrowSec) {
+          pl.stage++;
+          pl.t = 0;
+          spawnParticles(this.particles, pl.x, pl.y - 10, '#a8e6a1', 4, 40);
+        }
+      }
+    }
+
+    // Hint bar fades after 12s of play (fix 6 — HUD consolidation):
+    // a veteran does not need the full key list forever; the bar is
+    // still there on the title screen and the first 12 seconds.
+    if (this.startedAt !== null && this.time - this.startedAt > 12) {
+      document.getElementById('hint-bar').classList.add('faded');
     }
 
     // Wolves hunt, bite, burn in firelight.
@@ -563,6 +616,16 @@ export class Game {
         this.projectiles.splice(i, 1);
         continue;
       }
+      // Arrows hunt deer too (fix 6): a bow shot that finds a deer
+      // hunts it — the arrow's damage does not matter, the hunt does.
+      if (pr.kind === 'arrow') {
+        const deerHit = this.deer.find((d) => dist(pr.x, pr.y, d.x, d.y) < 28);
+        if (deerHit) {
+          this.slayDeer(deerHit);
+          this.projectiles.splice(i, 1);
+          continue;
+        }
+      }
       if (pr.life <= 0) this.projectiles.splice(i, 1);
     }
 
@@ -633,23 +696,45 @@ export class Game {
     if (this.interactBuffer > 0) { this.interactBuffer = 0; this.interact(); }
   }
 
+  // Hunting a deer (fix 6 — tools): the deer falls, drops its meat
+  // as a pickup, and a new deer wanders in from the island edge so
+  // the herd never empties — hunting is a renewable food source, not
+  // a one-time trick.
+  slayDeer(d) {
+    const idx = this.deer.indexOf(d);
+    if (idx < 0) return;
+    this.deer.splice(idx, 1);
+    this.pickups.push({ x: d.x, y: d.y, kind: 'meat', n: 2 });
+    this.sounds.hit();
+    this.feedback('medium');
+    spawnParticles(this.particles, d.x, d.y, '#d8cdb8', 12, 100);
+    spawnFloatText(this.floatTexts, d.x, d.y - 26, 'Hunted! +2 Meat', '#d88a7a');
+    this.showMessage('Deer hunted — cook the meat at a fire.', 3);
+    const a = Math.random() * Math.PI * 2;
+    const spot = clampToIsland(this.world,
+      this.world.island.cx + Math.cos(a) * this.world.island.rx * 0.8,
+      this.world.island.cy + Math.sin(a) * this.world.island.ry * 0.8, 30);
+    this.deer.push(makeDeer(spot.x, spot.y));
+  }
+
   // --- weapons + skills (fix 5) ---
 
   ownedWeapons() {
-    return CONFIG.weaponOrder.filter((w) => (this.player.inventory[w] || 0) > 0);
+    return CONFIG.toolOrder.filter((w) => (this.player.inventory[w] || 0) > 0);
   }
 
-  // Tab cycles: unarmed -> owned weapons in order -> unarmed again.
+  // Tab cycles: unarmed -> owned tools in belt order -> unarmed again.
   // Clicking a slot selects it; clicking the selected slot deselects.
   cycleWeapon() {
     const owned = this.ownedWeapons();
     if (owned.length === 0) {
       this.sounds.denied();
-      this.showMessage('No weapon yet — craft one (C).', 2.5);
+      this.showMessage('No tool yet — craft one (C).', 2.5);
       return;
     }
     const cur = this.selectedWeapon ? owned.indexOf(this.selectedWeapon) : -1;
-    const next = cur >= owned.length - 1 ? null : owned[cur + 1];
+    // Wrap around to the first owned tool (never deselect on cycle).
+    const next = owned[(cur + 1) % owned.length];
     this.selectWeapon(next);
   }
 
@@ -769,14 +854,99 @@ export class Game {
       }
     }
 
-    // 2) Fishing at the pond edge.
+    // 2) Fishing at the pond edge — the rod is REQUIRED (fix 6,
+    // tools not weapons). Cast with E while the rod is selected:
+    // the bobber floats, the fish bites after ~2.5s, +2 Fish. No rod
+    // (or rod not selected) = a clear message, never a free fish —
+    // the survival loop must depend on the tool.
     if (inPond(this.world, p.x, p.y) || dist(p.x, p.y, this.world.pond.x, this.world.pond.y) < this.world.pond.r + 40) {
-      p.inventory.fish += CONFIG.fishYield;
-      this.stats.gathered++;
+      if ((p.inventory.rod || 0) <= 0) {
+        this.showMessage('You need a Fishing Rod — craft one (2 wood + 2 fiber, C).', 4);
+        this.sounds.denied();
+        return;
+      }
+      if (this.selectedWeapon !== 'rod') {
+        this.showMessage('Select the Fishing Rod first (Tab) to cast a line.', 3);
+        this.sounds.denied();
+        return;
+      }
+      if (this.fishing) {
+        this.showMessage('Your line is already in the water — wait for the bite...', 2.5);
+        return;
+      }
+      const a = Math.atan2(this.world.pond.y - p.y, this.world.pond.x - p.x);
+      const cast = {
+        x: p.x + Math.cos(a) * 60,
+        y: p.y + Math.sin(a) * 60,
+        t: CONFIG.fishWaitSec,
+      };
+      // Land the bobber in the water, not on the bank.
+      if (!inPond(this.world, cast.x, cast.y)) { cast.x = this.world.pond.x; cast.y = this.world.pond.y; }
+      this.fishing = cast;
       p.gatherCooldown = CONFIG.gatherCooldownSec;
       this.sounds.pickup();
-      spawnFloatText(this.floatTexts, p.x, p.y - 30, `+${CONFIG.fishYield} Fish`, '#7fb8d8');
-      spawnParticles(this.particles, p.x, p.y, '#7fb8d8', 8, 80);
+      spawnParticles(this.particles, cast.x, cast.y, '#bfe8ff', 6, 60);
+      this.showMessage('Line cast — wait for the bobber to dip...', 3);
+      this.updateHud(true);
+      return;
+    }
+
+    // 2b) Hoe work on open grass (fix 6): with the hoe selected, E
+    // tills a plot, plants a berry in a tilled plot, or harvests a
+    // ready one. Plots are the farm: +3 berries per harvest, and the
+    // food chain needs the hoe — without it, berries are only picked.
+    if (this.selectedWeapon === 'hoe' && (p.inventory.hoe || 0) > 0) {
+      const plot = this.plots.find((pl) => dist(p.x, p.y, pl.x, pl.y) < 60);
+      if (plot) {
+        if (plot.stage === 3) {
+          p.inventory.berry += CONFIG.plotHarvestYield;
+          this.stats.gathered += CONFIG.plotHarvestYield;
+          plot.stage = 0;
+          plot.t = 0;
+          p.gatherCooldown = CONFIG.gatherCooldownSec;
+          this.sounds.pickup();
+          spawnFloatText(this.floatTexts, plot.x, plot.y - 30, `+${CONFIG.plotHarvestYield} Berry`, '#ff8a94');
+          spawnParticles(this.particles, plot.x, plot.y, '#a8e6a1', 8, 80);
+          this.showMessage('Harvested! The plot is tilled again — plant another berry.', 3);
+          this.updateHud(true);
+          return;
+        }
+        if (plot.stage === 0) {
+          if ((p.inventory.berry || 0) <= 0) {
+            this.showMessage('No berry to plant — pick one from a bush first.', 3);
+            this.sounds.denied();
+            return;
+          }
+          p.inventory.berry--;
+          plot.stage = 1;
+          plot.t = 0;
+          p.gatherCooldown = CONFIG.gatherCooldownSec;
+          this.sounds.pickup();
+          spawnFloatText(this.floatTexts, plot.x, plot.y - 30, 'Planted!', '#a8e6a1');
+          this.showMessage('Berry planted — it grows while you work.', 3);
+          this.updateHud(true);
+          return;
+        }
+        this.showMessage('Still growing — give it a little more time.', 2.5);
+        return;
+      }
+      // No plot here: till a fresh one (grass only, not in the pond,
+      // not on top of a node or structure).
+      if (inPond(this.world, p.x, p.y)) {
+        this.showMessage('Too wet to till here — find dry grass.', 2.5);
+        return;
+      }
+      const nearNode = nearestNode(this.world, p.x, p.y, 50);
+      const nearStruct = this.structures.some((s) => dist(p.x, p.y, s.x, s.y) < 70);
+      if (nearNode || nearStruct) {
+        this.showMessage('No room to till here — find open grass.', 2.5);
+        return;
+      }
+      this.plots.push({ x: p.x, y: p.y, stage: 0, t: 0 });
+      p.gatherCooldown = CONFIG.gatherCooldownSec;
+      this.sounds.chop();
+      spawnParticles(this.particles, p.x, p.y, '#8a6a4a', 8, 60);
+      this.showMessage('Plot tilled — press E again with a berry to plant.', 3.5);
       this.updateHud(true);
       return;
     }
@@ -803,7 +973,9 @@ export class Game {
       this.fireArrow();
       return;
     }
-    const stat = this.selectedWeapon ? CONFIG.weapons[this.selectedWeapon] : null;
+    const stat = this.selectedWeapon && CONFIG.weapons[this.selectedWeapon].damage > 0
+      ? CONFIG.weapons[this.selectedWeapon] : null; // rod/hoe are not
+    // combat tools — swinging with one selected fights bare-handed.
     const range = stat ? stat.range : CONFIG.attackRange;
     const arc = stat ? stat.arc : CONFIG.attackArcRadians;
     p.attackCooldown = stat ? stat.cooldown : CONFIG.attackCooldownSec;
@@ -846,6 +1018,25 @@ export class Game {
       return;
     }
 
+    // Hunting (fix 6 — tools): a swing or arrow that finds a DEER
+    // instead of a monster hunts it — meat for the fire. Deer are
+    // prey, not scenery: bow (far), spear (mid), sword (close) are
+    // hunting tools, and the hunt feeds the cook-fire loop.
+    let bestDeer = null;
+    let bestDD = range;
+    for (const d of this.deer) {
+      const dd = dist(p.x, p.y, d.x, d.y);
+      if (dd > bestDD) continue;
+      const a = Math.atan2(d.y - p.y, d.x - p.x);
+      let diff = Math.abs(a - aimAngle);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      if (diff < arc) { bestDeer = d; bestDD = dd; }
+    }
+    if (bestDeer) {
+      this.slayDeer(bestDeer);
+      return;
+    }
+
     // Otherwise chop the nearest node in range.
     const node = nearestNode(this.world, p.x, p.y, CONFIG.chopRange);
     if (node) {
@@ -858,7 +1049,12 @@ export class Game {
 
   hitNode(node) {
     const p = this.player;
-    node.hp -= 1;
+    // Axe chopping (fix 6 — tools): a tree falls in 2 axe hits
+    // instead of 3 bare-handed hits, and pays +5 wood instead of +3.
+    // The axe is a tool with a measurable advantage, not a bigger
+    // damage number on the same swing.
+    const withAxe = node.kind === 'tree' && this.selectedWeapon === 'axe';
+    node.hp -= withAxe ? 2 : 1;
     if (node.hp <= 0) node.regrowAt = this.time + 90;
     this.renderer.addShake(CONFIG.shakeOnChop);
     this.sounds.chop();
@@ -867,9 +1063,10 @@ export class Game {
     if (node.hp > 0) return;
     // Node exhausted: pay out its yield.
     if (node.kind === 'tree') {
-      p.inventory.wood += CONFIG.treeWoodYield;
-      this.stats.gathered += CONFIG.treeWoodYield;
-      spawnFloatText(this.floatTexts, node.x, node.y - 30, `+${CONFIG.treeWoodYield} Wood`, '#e8b06a');
+      const n = withAxe ? CONFIG.axeWoodYield : CONFIG.treeWoodYield;
+      p.inventory.wood += n;
+      this.stats.gathered += n;
+      spawnFloatText(this.floatTexts, node.x, node.y - 30, `+${n} Wood`, '#e8b06a');
     } else if (node.kind === 'rock') {
       p.inventory.stone += CONFIG.rockStoneYield;
       this.stats.gathered += CONFIG.rockStoneYield;
@@ -982,6 +1179,32 @@ export class Game {
     $('hud-day').textContent = `Day ${this.day} / ${CONFIG.daysToWin}`;
     $('hud-clock').textContent = this.clockText() + (this.isNight ? '  Night' : '  Day');
     $('hud-clock').className = this.isNight ? 'night' : 'day';
+    // Night countdown (fix 6 — survival must be FELT): daytime shows
+    // how long until dark, night shows how long until dawn. The day
+    // must feel urgent, not relaxed.
+    const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const cycleLen = CONFIG.dayLengthSec + CONFIG.nightLengthSec;
+    $('hud-countdown').textContent = this.isNight
+      ? `Fajar dalam ${fmt(Math.max(0, cycleLen - this.cycleTime))}`
+      : `Malam dalam ${fmt(Math.max(0, CONFIG.dayLengthSec - this.cycleTime))}`;
+    // Survival warning banner (fix 6): the SINGLE most urgent danger,
+    // as a pulsing banner — never just a number dropping. Priority:
+    // dying > freezing > starving > wet-and-cold in the rain.
+    const warn = $('survival-warning');
+    const nearFireNow = this.nearFireForWarmth();
+    let warnText = '';
+    let warnClass = '';
+    if (p.health < 30) { warnText = 'Kamu sekarat — makan atau berlindung di dekat api!'; warnClass = 'hp'; }
+    else if (p.warmth < 25) { warnText = 'Kamu kedinginan — mendekat ke api!'; warnClass = 'cold'; }
+    else if (p.hunger < 25) { warnText = 'Lapar — makan sesuatu! (1 berry · 2 meal · 3 fish)'; warnClass = 'hunger'; }
+    else if (this.raining && p.warmth < 50 && !nearFireNow) { warnText = 'Hujan membuatmu basah — cari api atau berteduh!'; warnClass = 'cold'; }
+    if (warnText) {
+      warn.textContent = warnText;
+      warn.className = warnClass;
+      warn.classList.remove('hidden');
+    } else {
+      warn.classList.add('hidden');
+    }
 
     const pyre = this.structures.find((s) => s.kind === 'pyre');
     const fire = this.structures.find((s) => s.kind === 'campfire');
@@ -993,62 +1216,88 @@ export class Game {
     else if (this.day >= CONFIG.daysToWin) obj = 'Final night — light the pyre or fall trying.';
     $('hud-objective').textContent = 'Goal: ' + obj;
 
-    // Inventory bar: one chip per item with a count.
+    // Inventory bar (fix 6 — HUD consolidation): ONE compact row of
+    // small chips, ONLY for items actually held. Empty slots are not
+    // shown at all — twelve greyed chips across the screen were a
+    // second HUD by themselves.
     const bar = $('inventory-bar');
     let html = '';
     for (const [key, info] of Object.entries(ITEM_INFO)) {
       const n = p.inventory[key] || 0;
-      html += `<div class="inv-chip${n > 0 ? '' : ' empty'}" title="${info.name}"><span class="inv-dot" style="background:${info.color}"></span>${info.name} <b>${n}</b></div>`;
+      if (n <= 0) continue;
+      html += `<div class="inv-chip" title="${info.name}"><span class="inv-dot" style="background:${info.color}"></span>${info.name} <b>${n}</b></div>`;
     }
     if (bar.dataset.html !== html) {
       bar.innerHTML = html;
       bar.dataset.html = html;
     }
-    // Quest tracker: one SEPARATE progress bar per mission (fix 5) —
-    // a thin bar under each quest line, filling with kills. Each bar
-    // has its own colour (matching its dot) plus the count label, so
-    // colour is never the only signal. Re-rendered only when the HTML
-    // changes, like the inventory bar.
+    // Quest tracker: one SEPARATE CARD per mission (fix 6 — the user
+    // corrected the fix-5 design: "bar nya di buat pisah maksudnya.
+    // Jadi kotak pertama kill spider berapa terus bawahnya kotak kedua
+    // kill apa gitu"). Each card is its own box — monster icon, quest
+    // name, count, and its OWN progress bar INSIDE the card — with its
+    // own background, border and shadow, so the four missions read as
+    // four cards stacked with clear gaps, never as one flat list. A
+    // finished quest turns gold with a checkmark. Re-rendered only
+    // when the HTML changes, like the inventory bar.
     const qlist = $('quest-list');
-    const qcolors = { wolf: '#8a8f98', orc: '#6a8f5f', skeleton: '#e8e4d8', spider: '#8a6aa8' };
+    // Fix 6: brighter quest colours (was wolf #8a8f98, orc #6a8f5f,
+    // skeleton #e8e4d8, spider #8a6aa8) — the fills must read on the
+    // near-black track even at thumbnail size; colour is never the
+    // only signal (count label + icon + bar all carry it).
+    const qcolors = { wolf: '#aab0bc', orc: '#7fb069', skeleton: '#fff8e0', spider: '#a582c8' };
+    const qicons = { wolf: '🐺', orc: '👹', skeleton: '💀', spider: '🕷️' };
     let qhtml = '';
     for (const q of this.quests) {
       const pct = Math.round((q.count / q.target) * 100);
       const col = qcolors[q.kind] || '#888';
-      qhtml += `<div class="quest-row${q.done ? ' done' : ''}"><span class="quest-dot" style="background:${col}"></span>` +
-        `Slay ${q.target} ${q.label} <b>(${q.count}/${q.target})</b>${q.done ? ' ✓' : ''}</div>` +
-        `<div class="quest-bar"><div class="quest-fill" style="width:${pct}%;background:${col}"></div></div>`;
+      qhtml += `<div class="quest-card${q.done ? ' done' : ''}">` +
+        `<div class="quest-card-head"><span class="quest-icon">${qicons[q.kind] || '❖'}</span>` +
+        `<span class="quest-name">Slay ${q.target} ${q.label}</span>` +
+        `<span class="quest-count">${q.count}/${q.target}${q.done ? ' ✓' : ''}</span></div>` +
+        `<div class="quest-bar"><div class="quest-fill" style="width:${pct}%;background:${col}"></div></div></div>`;
     }
     if (qlist.dataset.html !== qhtml) {
       qlist.innerHTML = qhtml;
       qlist.dataset.html = qhtml;
     }
-    // Weapon bar: 4 slots (Bow / Sword / Spear / Axe). Unowned = locked
-    // and dark; owned = bright; selected = bright border + glow. The
-    // state is shown by border/opacity only (no state text — the slot
-    // is too narrow for icon + name + state).
-    // Built ONCE; classes updated in place afterwards — re-rendering
-    // innerHTML every frame would detach the slot under a player's
-    // click (found by the fix-5 probe: Playwright could not click a
-    // skill slot while its cooldown re-rendered the bar each frame).
+    // Tool belt (fix 6 — TOOLS, not weapons): 6 slots in belt order
+    // (Axe / Rod / Hoe / Bow / Sword / Spear). Each slot shows its
+    // icon, name and USE — the active slot is bigger, raised and
+    // glowing, and its name carries its use ("Kapak · tebang pohon").
+    // Idle slots show name only; the pill shows what the tool gives
+    // (damage for hunting tools, yield for gather tools). Unowned =
+    // locked and greyed. Built ONCE; classes + texts updated in place
+    // afterwards — re-rendering innerHTML every frame would detach
+    // the slot under a player's click (found by the fix-5 probe).
     const wbar = $('weapon-bar');
     if (!wbar.dataset.built) {
-      const wicons = { bow: '🏹', sword: '⚔️', spear: '🔱', axe: '🪓' };
       let whtml = '';
-      for (const id of CONFIG.weaponOrder) {
-        whtml += `<div class="wslot" data-weapon="${id}" title="${CONFIG.weapons[id].label}">` +
-          `<span class="wslot-icon">${wicons[id]}</span><span class="wslot-name">${CONFIG.weapons[id].label}</span></div>`;
+      for (const id of CONFIG.toolOrder) {
+        const t = CONFIG.weapons[id];
+        whtml += `<div class="wslot" data-weapon="${id}" title="${t.label} — ${t.use}">` +
+          `<span class="wslot-icon">${t.icon}</span><span class="wslot-name">${t.label}</span>` +
+          `<span class="wslot-dmg"></span></div>`;
       }
       wbar.innerHTML = whtml;
       wbar.dataset.built = '1';
     }
-    for (const id of CONFIG.weaponOrder) {
+    for (const id of CONFIG.toolOrder) {
       const slot = wbar.querySelector(`[data-weapon="${id}"]`);
       const owned = (p.inventory[id] || 0) > 0;
       const sel = this.selectedWeapon === id;
+      const t = CONFIG.weapons[id];
       slot.classList.toggle('locked', !owned);
       slot.classList.toggle('selected', sel);
-      slot.title = `${CONFIG.weapons[id].label}${owned ? (sel ? ' — selected' : ' — owned') : ' — not crafted yet'}`;
+      const nameEl = slot.querySelector('.wslot-name');
+      const nameText = sel ? `${t.label} · ${t.use}` : t.label;
+      if (nameEl.textContent !== nameText) nameEl.textContent = nameText;
+      const dmgEl = slot.querySelector('.wslot-dmg');
+      const dmgText = owned
+        ? (id === 'axe' ? '+5🌲' : id === 'rod' ? '+2🐟' : id === 'hoe' ? '+3🍒' : String(t.damage))
+        : '🔒';
+      if (dmgEl.textContent !== dmgText) dmgEl.textContent = dmgText;
+      slot.title = `${t.label} — ${t.use}${owned ? (sel ? ' — selected' : ' — owned') : ' — not crafted yet'}`;
     }
     // Skill bar: 4 slots (Dash / Ember / Power / Iron Skin) with their
     // key labels. A slot on cooldown shows a dark overlay that shrinks

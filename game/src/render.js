@@ -25,8 +25,11 @@ import {
 
 const VIEW_W = 1280;
 const VIEW_H = 720;
-const CAM_H = 560; // camera height above the view centre (45 deg tilt)
-const CAM_D = 560; // camera horizontal offset behind the view centre
+const CAM_H = 400; // camera height above the view centre (fix 6: was
+// 560 — the high camera made the island a diorama and the hero ~22px
+// at thumbnail; 400 brings the hero to ~36px and puts the camera
+// INSIDE the world, with foreground + background layers and depth)
+const CAM_D = 400; // camera horizontal offset behind the view centre
 const CAM_FOV = 50;
 const DEER_SCALE = 1.4;
 const MAX_PARTICLES = 256;
@@ -82,6 +85,26 @@ export class Renderer {
     this.rim = new THREE.DirectionalLight(0xbdd0ff, 0);
     this.scene.add(this.rim);
     this.scene.add(this.rim.target);
+
+    // --- lightning bolt light (fix 6, user correction 16:25 WIB):
+    // the storm shot's light was LACKING — fix 5's flash was a flat
+    // even wash (hemi + sky + white overlay all lifted together, so
+    // the scene went pale grey with no contrast). A real lightning
+    // strike is a POOL of cold light on the subjects against a dark
+    // storm: this SpotLight hangs high north-west of the view centre
+    // and fires ONLY with the flash (intensity = flash * 4), so the
+    // hero + monsters + ground near them go bright while the sky and
+    // the far ground stay dark. decay 0 = the cone shape (not distance)
+    // decides the pool. Round 2 (audit of the fix-6 storm still): angle
+    // 0.6 lit the WHOLE frame — a ~630-unit pool is the entire view,
+    // so the still was a flat bright wash again, not a strike. Angle
+    // 0.35 narrows the pool to ~290 units around the view centre: the
+    // hero + staged monsters sit inside it, the frame edges fall back
+    // to dark storm. The rim surge keeps subjects outside the pool
+    // edge-lit, so nothing dissolves into black.
+    this.bolt = new THREE.SpotLight(0xdfe8ff, 0, 0, 0.35, 0.5, 0);
+    this.scene.add(this.bolt);
+    this.scene.add(this.bolt.target);
 
     // --- camera follow state (camera-systems): exp smoothing with a
     // real dt (rate ~8), deadzone, eased look-ahead from game.js's
@@ -142,10 +165,12 @@ export class Renderer {
     for (let i = 0; i < 4; i++) {
       const g = new THREE.Group();
       // Big enough to read at game scale (fix 5, round 2): the first
-      // fireball (r=5) was a ~6px dot in the storm still.
-      const core = new THREE.Mesh(new THREE.SphereGeometry(9, 10, 8), MAT.flame);
+      // fireball (r=5) was a ~6px dot in the storm still. (Fix 6:
+      // core 9 -> 11, inner 5 -> 6.5 — at thumbnail the held fireball
+      // was a 3px dot.)
+      const core = new THREE.Mesh(new THREE.SphereGeometry(11, 10, 8), MAT.flame);
       g.add(core);
-      const inner = new THREE.Mesh(new THREE.SphereGeometry(5, 8, 6), MAT.flameInner);
+      const inner = new THREE.Mesh(new THREE.SphereGeometry(6.5, 8, 6), MAT.flameInner);
       g.add(inner);
       g.visible = false;
       this.scene.add(g);
@@ -157,6 +182,23 @@ export class Renderer {
     this.deerGroups = new Map();
     this.structureGroups = new Map();
     this.pickupGroups = new Map();
+    this.plotGroups = new Map(); // farm plots (fix 6): tilled earth + sprouts by stage
+
+    // --- fishing bobber (fix 6): a red/white float + ripple ring,
+    // shown only while a line is cast (state.fishing). One mesh, reused.
+    this.bobber = new THREE.Group();
+    const bobTop = new THREE.Mesh(new THREE.SphereGeometry(4.5, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe5484d, roughness: 0.5 }));
+    const bobBottom = new THREE.Mesh(new THREE.SphereGeometry(4.5, 10, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }));
+    this.bobber.add(bobTop, bobBottom);
+    const bobRipple = new THREE.Mesh(
+      new THREE.RingGeometry(0.85, 1, 24).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    bobRipple.position.y = -2;
+    this.bobber.add(bobRipple);
+    this.bobberRipple = bobRipple;
+    this.bobber.visible = false;
+    this.scene.add(this.bobber);
 
     // --- dash ghost trail: 8 fading spheres, motion-blur equivalent ---
     this.ghosts = [];
@@ -201,6 +243,7 @@ export class Renderer {
     this.labelsLayer = document.getElementById('labels-layer');
     this.flashEl = document.getElementById('lightning-flash');
     this.hurtEl = document.getElementById('hurt-vignette');
+    this.coldEl = document.getElementById('cold-vignette');
     this.labelPool = [];
     this.labelUsed = 0;
     this.hpPool = [];
@@ -266,7 +309,10 @@ export class Renderer {
       this.terrain = buildTerrain(state.world);
       this.scene.add(this.terrain.group);
     }
-    if (this.terrain) this.terrain.syncNodes(state.world);
+    if (this.terrain) {
+      this.terrain.syncNodes(state.world);
+      this.terrain.syncSway(time); // wind + water motion (fix 6)
+    }
 
     this.updateLighting(state, time);
     this.updateCamera(state, dt, time);
@@ -276,6 +322,8 @@ export class Renderer {
     this.syncMonsters(state, time, dt);
     this.syncDeer(state, time, dt);
     this.syncStructures(state, time, dt);
+    this.syncPlots(state, time);
+    this.syncFishing(state, time);
     this.syncPickups(state, time);
     this.syncParticles(state);
     this.syncRain(state, dt);
@@ -300,6 +348,8 @@ export class Renderer {
     if (this.silhouette) {
       for (const { outer } of this.structureGroups.values()) outer.visible = false;
       for (const { outer } of this.pickupGroups.values()) outer.visible = false;
+      for (const { outer } of this.plotGroups.values()) outer.visible = false;
+      this.bobber.visible = false;
       this.pPoints.visible = false;
       this.rainLines.visible = false;
       for (const g of this.ghosts) g.visible = false;
@@ -317,10 +367,18 @@ export class Renderer {
     // view centre (never a huge frustum).
     _c1.setHex(0xffe0b3).lerp(_c2.setHex(0x8aa0ff), 1 - d);
     this.sun.color.copy(_c1);
+    // Storm darkening (fix 6 round 2): while rain falls AND a lightning
+    // flash is live, the storm cloud hides the moon — the ambient base
+    // drops so the bolt pool + rim ARE the light, not a wash on top of
+    // an already-bright night. Scales with the flash envelope, so real
+    // gameplay flashes read as a strike, not a strobe; the held 0.8
+    // flash in the storm still keeps the base dark for the whole shot.
+    // Craft (rain, no flash) and night (no rain) are untouched.
+    const stormDark = state.raining ? flash : 0;
     // Night floor lifted again (fix 5): the moon must stay a real key
     // light (1.15, not 1.0) or the monsters dissolve into black
     // silhouettes and the night/storm shots fail the character test.
-    this.sun.intensity = lerp(1.15, 2.6, d);
+    this.sun.intensity = lerp(1.15, 2.6, d) * (1 - 0.7 * stormDark);
     this.sun.position.set(
       this.camTarget.x + lerp(-300, 400, d),
       lerp(600, 700, d),
@@ -328,23 +386,47 @@ export class Renderer {
     );
     this.sun.target.position.set(this.camTarget.x, 0, this.camTarget.z);
     this.sun.target.updateMatrixWorld();
-    // Rim light: cool edge light from the north, strong at night (1.15),
+    // Rim light: cool edge light from the north, strong at night (1.35,
+    // fix 6: was 1.15 — night monster bodies needed a touch more edge),
     // a whisper by day (0.15). It follows the view centre so the hero
     // and the monsters near him are always rimmed, whichever way the
-    // camera looks.
-    this.rim.intensity = lerp(1.15, 0.15, d);
+    // camera looks. During a lightning flash it surges (+flash*0.7):
+    // every subject's edge goes bright white-blue while the storm stays
+    // dark — that edge surge is what makes the flash read as lightning
+    // striking the scene, not as the sky merely getting brighter.
+    // (Round 2: surge was +flash*1.4 — a 2.47 directional rim floods
+    // the GROUND too, so the storm still washed bright. 0.7 keeps the
+    // edges lit and lets the ground fall dark.)
+    this.rim.intensity = lerp(1.35, 0.15, d) + flash * 0.7;
     this.rim.position.set(this.camTarget.x - 180, 240, this.camTarget.z - 320);
     this.rim.target.position.set(this.camTarget.x, 0, this.camTarget.z);
     this.rim.target.updateMatrixWorld();
-    // Hemisphere fill follows the same day/night blend.
+    // Lightning bolt: a cold pool of light around the view centre,
+    // ONLY while the flash is live. Positioned high north-west so it
+    // rakes across the subjects (front-lit faces, long shadows on the
+    // ground read as depth). At flash 0 it is exactly 0 — day, dusk
+    // and calm-night frames are untouched.
+    this.bolt.intensity = flash * 4.0;
+    this.bolt.position.set(this.camTarget.x + 350, 800, this.camTarget.z - 300);
+    this.bolt.target.position.set(this.camTarget.x, 0, this.camTarget.z);
+    this.bolt.target.updateMatrixWorld();
+    // Hemisphere fill follows the same day/night blend. The flash adds
+    // only +0.05 now (fix 6 round 2: +0.2 still lifted the whole ground
+    // toward day-bright in the held storm still — the bolt + rim do the
+    // flash work, the fill stays low so the dark stays dark).
     _c1.setHex(0xbfd9ff).lerp(_c2.setHex(0x1a2a4a), 1 - d);
     this.hemi.color.copy(_c1);
     _c1.setHex(0x4a7a3a).lerp(_c2.setHex(0x1a2416), 1 - d);
     this.hemi.groundColor.copy(_c1);
-    this.hemi.intensity = lerp(0.62, 0.9, d) + flash * 0.9;
-    // Fog + background: day haze, night dark blue. Lightning lifts both.
+    this.hemi.intensity = lerp(0.62, 0.9, d) * (1 - 0.65 * stormDark) + flash * 0.05;
+    // Fog + background: day haze, night dark blue. Lightning lifts both
+    // only a little now (fix 6: white lerp 0.35 -> 0.03 — the fix-5 sky
+    // went pale and the storm read as overcast day; the sky must stay
+    // a dark storm while the SUBJECTS go bright. Note the lerp runs in
+    // linear space, so even 0.08 landed as a mid-grey sky in sRGB.)
     _c1.setHex(0x9ab8d8).lerp(_c2.setHex(0x0d1626), 1 - d);
-    if (flash > 0) _c1.lerp(_c3.setHex(0xffffff), flash * 0.35);
+    if (flash > 0) _c1.lerp(_c3.setHex(0xffffff), flash * 0.01);
+    if (stormDark > 0) _c1.lerp(_c3.setHex(0x0a0f1a), stormDark * 0.45);
     if (this.silhouette) {
       this.scene.background.setHex(0xffffff);
       this.scene.fog = null; // fog would grey the black silhouettes
@@ -408,13 +490,15 @@ export class Renderer {
     const parts = this.heroGroup.userData.parts;
     parts.torch.visible = (p.inventory.torch || 0) > 0;
     parts.torchLight.intensity = parts.torch.visible ? lerp(3.6, 0.8, state.daylight) : 0;
-    // Selected weapon: only the chosen one shows in the right hand.
+    // Selected tool: only the chosen one shows in the right hand.
     // Unarmed (null) holds nothing — the hero chops with bare hands.
     const w = state.weapon || null;
     parts.spear.visible = w === 'spear';
     parts.bow.visible = w === 'bow';
     parts.sword.visible = w === 'sword';
     parts.axe.visible = w === 'axe';
+    parts.rod.visible = w === 'rod';
+    parts.hoe.visible = w === 'hoe';
     // Iron Skin: a glowing ring on the ground under the hero, pulsing
     // gently while active so the skill reads in a still.
     this.ironShield.visible = !!state.ironActive;
@@ -543,6 +627,13 @@ export class Renderer {
       } else {
         parts.light.intensity = 0;
       }
+      // Warm ring (fix 6): the visible safe zone — a soft glowing disc
+      // on the ground while the fire burns, pulsing gently so it reads
+      // as living warmth, not a painted circle. Dark when unlit.
+      if (parts.warmRing) {
+        parts.warmRing.visible = lit;
+        if (lit) parts.warmRing.material.opacity = 0.11 + 0.04 * Math.sin(time * 2 + s.x * 0.05);
+      }
       // Fuel bar (campfire only): billboarded by yaw, shrinks from the right.
       if (parts.fuelBar) {
         parts.fuelBar.visible = lit;
@@ -554,6 +645,88 @@ export class Renderer {
         }
       }
     }
+  }
+
+  // Farm plots (fix 6 — tools): tilled earth + sprouts by stage.
+  // Stage 0 = tilled bare earth; 1 = sprouts; 2 = grown bushes;
+  // 3 = ready (red berries on top). Three sprout subgroups are built
+  // once and toggled by stage — no per-frame allocation.
+  syncPlots(state, time) {
+    const list = state.plots || [];
+    for (const pl of list) {
+      if (!this.plotGroups.has(pl)) {
+        const outer = new THREE.Group();
+        const gy = groundHeightAt(state.world, pl.x, pl.y);
+        const earth = new THREE.Mesh(
+          new THREE.CircleGeometry(28, 20).rotateX(-Math.PI / 2),
+          new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 1 }),
+        );
+        earth.position.y = 1;
+        earth.receiveShadow = true;
+        outer.add(earth);
+        const stages = {};
+        for (const st of [1, 2, 3]) {
+          const grp = new THREE.Group();
+          const h = st === 1 ? 8 : st === 2 ? 16 : 22;
+          for (let k = 0; k < 3; k++) {
+            const a = (k / 3) * Math.PI * 2 + 0.7;
+            const sx = pl.x * 0 + Math.cos(a) * 12;
+            const sz = Math.sin(a) * 12;
+            const sprout = new THREE.Mesh(
+              new THREE.ConeGeometry(4.5, h, 6),
+              new THREE.MeshStandardMaterial({ color: st === 3 ? 0x3a7a2e : 0x5a9a4a, roughness: 0.9 }),
+            );
+            sprout.position.set(sx, h / 2 + 1, sz);
+            sprout.castShadow = true;
+            grp.add(sprout);
+            if (st === 3) {
+              const berry = new THREE.Mesh(
+                new THREE.SphereGeometry(2.2, 8, 6),
+                new THREE.MeshStandardMaterial({ color: 0xe5484d, roughness: 0.6 }),
+              );
+              berry.position.set(sx, h + 1, sz);
+              grp.add(berry);
+            }
+          }
+          grp.visible = false;
+          outer.add(grp);
+          stages[st] = grp;
+        }
+        outer.position.set(pl.x, gy, pl.y);
+        this.scene.add(outer);
+        this.plotGroups.set(pl, { outer, stages, stage: -1 });
+      }
+    }
+    for (const [pl, { outer, stages }] of this.plotGroups) {
+      if (!list.includes(pl)) {
+        this.scene.remove(outer);
+        outer.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+        this.plotGroups.delete(pl);
+        continue;
+      }
+      const entry = this.plotGroups.get(pl);
+      outer.visible = !this.silhouette;
+      if (entry.stage !== pl.stage) {
+        entry.stage = pl.stage;
+        for (const st of [1, 2, 3]) stages[st].visible = pl.stage === st;
+      }
+    }
+  }
+
+  // Fishing bobber (fix 6): floats on the pond at the cast point,
+  // bobbing gently; its ripple ring expands and fades in a loop, and
+  // dips (scale pulse) in the last half-second before the bite.
+  syncFishing(state, time) {
+    const f = state.fishing;
+    if (!f) { this.bobber.visible = false; return; }
+    const gy = groundHeightAt(state.world, f.x, f.y);
+    const dip = f.t < 0.5 ? 1 + Math.sin(time * 22) * 0.25 : 1;
+    this.bobber.position.set(f.x, gy + 2, f.y);
+    this.bobber.scale.setScalar(dip);
+    this.bobber.visible = true;
+    const ph = (time * 0.5) % 1;
+    this.bobberRipple.scale.setScalar(6 + 14 * ph);
+    this.bobberRipple.material.opacity = 0.5 * (1 - ph);
   }
 
   syncPickups(state, time) {
@@ -681,7 +854,7 @@ export class Renderer {
       for (const bar of this.hpPool) bar.style.display = 'none';
       return;
     }
-    const MONSTER_TOP = { wolf: 22, orc: 72, skeleton: 58, spider: 22 };
+    const MONSTER_TOP = { wolf: 22, orc: 72, skeleton: 58, spider: 18 }; // fix 6: spider 22 -> 18 — at drawScale 2.6 the old top floated a detached red dash above the body
     for (const s of state.structures) {
       const gy = groundHeightAt(state.world, s.x, s.y);
       if (s.kind === 'campfire' && !s.lit) {
@@ -716,12 +889,24 @@ export class Renderer {
 
   syncOverlays(state, time) {
     // Lightning: a brief sky flash (weather, ~1 per 9-15s — never a
-    // rapid full-screen strobe).
-    this.flashEl.style.opacity = ((state.lightningFlash || 0) * 0.45).toFixed(3);
+    // rapid full-screen strobe). The DOM overlay is only a faint lift
+    // now (fix 6 round 2: 0.18 -> 0.10 — at the held 0.8 flash the
+    // 0.144 opacity was still a visible even white veil over the
+    // whole still; the 3D bolt + rim lights do the flash work, the
+    // overlay must not white the frame out).
+    this.flashEl.style.opacity = ((state.lightningFlash || 0) * 0.10).toFixed(3);
     // Hurt vignette: red pulse on damage + a low-health throb.
     const p = state.player;
     let hurt = (p.hurtFlash || 0) * 0.55;
     if (p.health < 30) hurt = Math.max(hurt, 0.22 + 0.08 * Math.sin(time * 4));
     this.hurtEl.style.opacity = hurt.toFixed(3);
+    // Cold vignette (fix 6 — survival must be FELT): a blue edge that
+    // closes in as warmth falls below 30 — at warmth 0 the screen is
+    // rimmed in ice-blue. A small base (0.08) keeps it visible the
+    // moment the threshold is crossed, so the warning is never a
+    // number alone.
+    let cold = 0;
+    if (p.warmth < 30) cold = 0.08 + ((30 - p.warmth) / 30) * 0.65;
+    this.coldEl.style.opacity = cold.toFixed(3);
   }
 }
