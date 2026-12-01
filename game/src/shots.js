@@ -105,7 +105,11 @@ export function applyShot(game, name) {
 
   if (name === 'day') {
     setCycle(game, 1, false, 0.3);
-    giveInventory(game, { wood: 6, stone: 4, berry: 3, fiber: 2 });
+    giveInventory(game, { wood: 6, stone: 4, berry: 3, fiber: 2, spear: 1 });
+    // Fix 5: the hero holds the spear he owns (the weapon bar shows
+    // Spear ACTIVE + Bow/Sword/Axe locked) — before this round the
+    // spear showed even with spear: 0 in the inventory.
+    game.selectedWeapon = 'spear';
     // Player NORTH-EAST of an inland pine with a half-chopped trunk,
     // campfire nearby on the grass, wolf watching from the treeline —
     // all in frame. The hero stands north-east of the tree so he faces
@@ -149,9 +153,14 @@ export function applyShot(game, name) {
   } else if (name === 'night') {
     setCycle(game, 2, true, 0.35);
     giveInventory(game, { wood: 8, stone: 5, berry: 2, fiber: 3, torch: 1, spear: 1, meat: 1 });
-    const fire = placeNearPlayer(game, 90, 60);
+    // Fix 5 (round 2): closer still — (p.x-85, p.y+75), ~110 units from
+    // the hero. The first fix-5 position (-120, +110) landed near the
+    // bottom edge and read as a tiny candle; this one sits clearly in
+    // frame, unoccluded (south-west = toward the camera), close enough
+    // that its light pool washes the hero.
+    const fire = placeNearPlayer(game, -85, 75);
     buildCampfireAt(game, fire.x, fire.y, true, 70);
-    const ps = landSpot(game, fire.x - 70, fire.y + 40);
+    const ps = landSpot(game, fire.x + 85, fire.y - 75);
     p.x = ps.x;
     p.y = ps.y;
     p.health = 82;
@@ -161,6 +170,13 @@ export function applyShot(game, name) {
     // shot reads as a CONFRONTATION: survivor, firelight, wolves.
     p.angle = Math.atan2(fire.y - p.y, fire.x - p.x);
     aimTarget = { x: fire.x, y: fire.y };
+    // Fix 5: Iron Skin is ACTIVE in the night shot (shield bubble
+    // visible around the hero + the skill bar shows Iron Skin glowing
+    // with its cooldown) — the skill must show in a still, not just in
+    // code.
+    game.skills.iron.active = 4;
+    game.skills.iron.cd = CONFIG.skills.iron.cd;
+    game.selectedWeapon = 'spear';
     // Fix 3 (monster mix): the pack is a wolf pair closing in low plus
     // a big green orc lumbering in from the treeline — two silhouettes,
     // two colours, one threat. The wolves circle at ~156px with their
@@ -171,9 +187,13 @@ export function applyShot(game, name) {
     // below the hero and one was half-clipped by the bottom HUD bar.
     // The orc starts far (380) so it is mid-approach at screenshot
     // time, not on top of the hero.
+    // Fix 5: the second wolf's start angle was 1.77 (south) — the orbit
+    // drift landed it at the BOTTOM EDGE, half-cut. It now starts at
+    // -2.3 (north-west) so it lands NORTH of the hero at screenshot
+    // time, fully in frame.
     const nw1 = spawnMonsterAt(game, 'wolf', -1.4, 170);
     nw1.state = 'stalk'; nw1.stateTime = -5; nw1.orbitRadius = 175;
-    const nw2 = spawnMonsterAt(game, 'wolf', 1.77, 170);
+    const nw2 = spawnMonsterAt(game, 'wolf', -2.3, 170);
     nw2.state = 'stalk'; nw2.stateTime = -5; nw2.orbitRadius = 175;
     const no1 = spawnMonsterAt(game, 'orc', 4.4, 380);
     no1.state = 'stalk'; no1.stateTime = -5;
@@ -182,7 +202,11 @@ export function applyShot(game, name) {
     setCycle(game, 3, false, 0.88); // late dusk, sky turning ember
     // (0.88 + the 10s dusk transition lands the screenshot at daylight
     // ~0.7 — stable dusk, not a knife-edge flip into night.)
-    giveInventory(game, { wood: 12, stone: 8, berry: 5, fiber: 4, torch: 1, spear: 1, fish: 2, meat: 2 });
+    giveInventory(game, { wood: 12, stone: 8, berry: 5, fiber: 4, torch: 1, spear: 1, bow: 1, fish: 2, meat: 2 });
+    // Fix 5: the hero owns the Bow too and holds it — the craft shot
+    // shows the new weapon model in hand, the weapon bar with Bow
+    // ACTIVE, and the craft panel with the Bow row reading "Owned".
+    game.selectedWeapon = 'bow';
     // Triangle on open grass, clear of the craft panel: pyre right of
     // centre, campfire left, player between them facing the pyre.
     // v1 fix: the pyre label was overlapped by the player sprite, so the
@@ -205,7 +229,13 @@ export function applyShot(game, name) {
     game.showMessage('Dusk — the pyre stands. Light it tonight with your torch.', 8);
   } else if (name === 'storm') {
     setCycle(game, 4, true, 0.5);
-    giveInventory(game, { wood: 5, stone: 3, berry: 1, fiber: 2, torch: 1, spear: 1, meat: 2, meal: 1 });
+    giveInventory(game, { wood: 5, stone: 3, berry: 1, fiber: 2, torch: 1, spear: 1, sword: 1, meat: 2, meal: 1 });
+    // Fix 5: the hero owns the Sword too and holds it (new model in
+    // hand, weapon bar shows Sword ACTIVE). Ember Throw was just used:
+    // a HELD fireball hangs mid-flight east of the hero and the skill
+    // bar shows Ember on cooldown — the skill reads in the still.
+    game.selectedWeapon = 'sword';
+    game.skills.ember.cd = CONFIG.skills.ember.cd;
     // Player by the pond, spear raised, a slain wolf's meat on the ground.
     // Fix 2: staged ~120px further south than v1 so the camera top
     // lands on grass/beach instead of open sea — the top of the frame
@@ -218,8 +248,20 @@ export function applyShot(game, name) {
     // Lightning must be VISIBLE in the still: the flash decays in under
     // a second, so re-arm the timer to fire ~2.45s after staging — the
     // driver screenshots at ~2.5s, while the flash is still bright.
+    // Fix 5: that timing never survived headless frame rates (the game
+    // clock advances ~1.25s in the driver's 2.5s wait, so the flash had
+    // already decayed). Now the flash is HELD at 0.8 for the whole shot
+    // (game.stormFlashHold) — one continuous lightning-lit sky, never a
+    // strobe — and the timer still re-arms for a real flash later.
     game.lightningFlash = 0.9;
     game.lightningTimer = 2.45;
+    game.stormFlashHold = true;
+    // Fix 5: the Ember Throw fireball, held mid-flight east of the hero
+    // (it never moves, never decays — see update()).
+    game.projectiles.push({
+      kind: 'fireball', x: p.x + 150, y: p.y - 40, vx: 0, vy: 0,
+      life: 99, damage: CONFIG.skills.ember.damage, held: true,
+    });
     // Fix 4: the meat sits LEFT of the hero, away from the orc's approach
     // (angle 5.6, up-right) — in fix 3 the orc's club covered the pill.
     game.pickups.push({ x: p.x - 90, y: p.y + 60, kind: 'meat', n: 2 });
@@ -243,8 +285,17 @@ export function applyShot(game, name) {
     sw1.state = 'stalk'; sw1.stateTime = -5; sw1.orbitRadius = 175;
     // Fix 4: the Ash Spider finally appears — low, from the treeline at
     // the left, on a wide orbit with its telegraph held back.
-    const sp1 = spawnMonsterAt(game, 'spider', 2.6, 300);
-    sp1.state = 'stalk'; sp1.stateTime = -5; sp1.orbitRadius = 260;
+    // Fix 5: closer (radius 240, orbit 200) and from the north-west
+    // (angle 3.4, so it lands upper-left at screenshot time, apart from
+    // the orc upper-right and the fire lower-left) — plus the spider
+    // model itself is bigger, lighter, with a larger hourglass, so it
+    // reads as a spider at thumbnail size.
+    // Fix 5 (round 2): closer still (radius 190, orbit 170, angle 3.2)
+    // — at 240 it sat at the pond's edge as a ~40px smudge; at 190 it
+    // is clearly in frame, nearer the hero, with the hourglass + legs
+    // readable.
+    const sp1 = spawnMonsterAt(game, 'spider', 3.2, 190);
+    sp1.state = 'stalk'; sp1.stateTime = -5; sp1.orbitRadius = 170;
     p.health = 68;
     p.hunger = 52;
     p.warmth = 71;

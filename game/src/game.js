@@ -72,6 +72,17 @@ export class Game {
     this.pickups = []; // dropped meat
     this.particles = [];
     this.floatTexts = [];
+    this.projectiles = []; // arrows + ember fireballs (pooled render, no alloc/shot)
+    // Hero skills (fix 5): cooldowns only, no mana. Dash mirrors the
+    // player's dash cooldown; the rest tick down here.
+    this.skills = {
+      dash: { cd: 0, cdMax: CONFIG.skills.dash.cd },
+      ember: { cd: 0, cdMax: CONFIG.skills.ember.cd },
+      power: { cd: 0, cdMax: CONFIG.skills.power.cd, armed: false, armT: 0 },
+      iron: { cd: 0, cdMax: CONFIG.skills.iron.cd, active: 0 },
+    };
+    this.selectedWeapon = null; // null = unarmed (fists); else 'bow'|'sword'|'spear'|'axe'
+    this.stormFlashHold = false; // storm staging: hold the lightning flash for the still
     this.rainDrops = [];
     for (let i = 0; i < 110; i++) {
       this.rainDrops.push({ x: Math.random() * CONFIG.viewWidth, y: Math.random() * CONFIG.viewHeight });
@@ -106,7 +117,7 @@ export class Game {
   }
 
   freshInventory() {
-    return { wood: 0, stone: 0, fiber: 0, berry: 0, fish: 0, meat: 0, torch: 0, spear: 0, meal: 0 };
+    return { wood: 0, stone: 0, fiber: 0, berry: 0, fish: 0, meat: 0, torch: 0, bow: 0, sword: 0, spear: 0, axe: 0, meal: 0 };
   }
 
   // --- HUD wiring ---
@@ -119,6 +130,22 @@ export class Game {
     $('craft-btn').addEventListener('click', () => this.setCraftOpen(!this.craftOpen));
     $('title-screen').addEventListener('click', (e) => {
       if (e.target.id === 'title-screen') this.startGame();
+    });
+    // Weapon + skill bars: one delegated listener each (the slots are
+    // re-rendered by updateHud, so per-slot listeners would not survive).
+    $('weapon-bar').addEventListener('click', (e) => {
+      if (this.state !== 'playing') return;
+      const slot = e.target.closest('[data-weapon]');
+      if (!slot) return;
+      const id = slot.dataset.weapon;
+      if ((this.player.inventory[id] || 0) <= 0) { this.sounds.denied(); return; }
+      this.selectWeapon(this.selectedWeapon === id ? null : id);
+    });
+    $('skill-bar').addEventListener('click', (e) => {
+      if (this.state !== 'playing') return;
+      const slot = e.target.closest('[data-skill]');
+      if (!slot) return;
+      this.trySkill(slot.dataset.skill);
     });
   }
 
@@ -150,12 +177,16 @@ export class Game {
     const list = $('craft-list');
     const nearFire = this.nearLitFire() !== null;
     list.innerHTML = '';
+    // Every recipe uses the same compact two-line row (fix 5, round 3):
+    // name + cost + button on one line, the short desc below. The
+    // first attempt kept the tall 3-line layout for non-weapons and the
+    // 8 rows + note overflowed the panel (Signal Pyre below the fold).
     for (const r of recipeList(this.player.inventory, nearFire)) {
+      const cost = Object.entries(r.cost).map(([k, n]) => `${n} ${ITEM_INFO[k].name}`).join(' + ');
       const row = document.createElement('div');
       row.className = 'craft-row' + (r.ok ? '' : ' disabled');
-      const cost = Object.entries(r.cost).map(([k, n]) => `${n} ${ITEM_INFO[k].name}`).join(' + ');
-      row.innerHTML = `<b>${r.name}</b><span>${r.desc}</span><i>${cost}</i>` +
-        `<button ${r.ok ? '' : 'disabled'}>${r.ok ? 'Craft' : r.reason}</button>`;
+      row.innerHTML = `<div class="craft-wline"><b>${r.name}</b><i>${cost}</i>` +
+        `<button ${r.ok ? '' : 'disabled'}>${r.ok ? 'Craft' : r.reason}</button></div><span>${r.desc}</span>`;
       row.querySelector('button').addEventListener('click', () => this.tryCraft(r.id));
       list.appendChild(row);
     }
@@ -187,6 +218,11 @@ export class Game {
       if (id === 'meal') this.mealsCooked++;
       this.showMessage(`${RECIPE_INFO[id].name} crafted.`, 2.5);
       spawnFloatText(this.floatTexts, this.player.x, this.player.y - 30, `+1 ${RECIPE_INFO[id].name}`, '#ffe9a8');
+      // A crafted weapon goes straight into the hand.
+      if (CONFIG.weapons[id]) {
+        this.selectedWeapon = id;
+        this.showMessage(`${RECIPE_INFO[id].name} crafted — selected. Press Tab to switch weapons.`, 3);
+      }
     }
     this.renderCraftPanel();
     this.updateHud(true);
@@ -281,6 +317,10 @@ export class Game {
       pickups: this.pickups,
       particles: this.particles,
       floatTexts: this.floatTexts,
+      projectiles: this.projectiles,
+      weapon: this.selectedWeapon,
+      ironActive: this.skills.iron.active > 0,
+      powerArmed: this.skills.power.armed,
       rainDrops: this.rainDrops,
       camera: this.camera,
       daylight: this.daylight,
@@ -366,6 +406,23 @@ export class Game {
         this.sounds.thunder();
       }
     }
+    // Storm staging: hold the flash at full brightness for the still —
+    // a momentary flash decays before the driver screenshots, so the
+    // staged storm keeps its lightning lit (still ≤3 flashes/s: it is
+    // one continuous lit sky, never a strobe).
+    if (this.stormFlashHold) this.lightningFlash = 0.8;
+
+    // Skill cooldowns tick down (dash mirrors the player's own timer).
+    const sk = this.skills;
+    sk.dash.cd = p.dashCooldown;
+    sk.ember.cd = Math.max(0, sk.ember.cd - dt);
+    sk.power.cd = Math.max(0, sk.power.cd - dt);
+    sk.iron.cd = Math.max(0, sk.iron.cd - dt);
+    sk.iron.active = Math.max(0, sk.iron.active - dt);
+    if (sk.power.armed) {
+      sk.power.armT -= dt;
+      if (sk.power.armT <= 0) sk.power.armed = false; // armed strike expires unused
+    }
 
     // Aim: mouse position converted to world coordinates.
     const inp = this.input;
@@ -411,15 +468,26 @@ export class Game {
     for (let i = this.wolves.length - 1; i >= 0; i--) {
       const w = this.wolves[i];
       updateWolf(w, p, dt, litFires, this.time);
+      // Ember burn (DoT from the Ember Throw skill): ticks down here,
+      // with a wisp of flame so the burn reads on the monster.
+      if (w.burnT > 0) {
+        w.burnT -= dt;
+        w.health -= w.burnDps * dt;
+        if (Math.random() < dt * 8) spawnParticles(this.particles, w.x, w.y, '#ff7010', 1, 40);
+      }
       if (dist(w.x, w.y, p.x, p.y) < 30 && w.state === 'lunge' && w.biteCooldown <= 0) {
         w.biteCooldown = w.biteCooldownSec;
-        p.health -= w.biteDamage;
+        // Iron Skin halves the bite that lands while it is active.
+        const bite = this.skills.iron.active > 0
+          ? Math.round(w.biteDamage * (1 - CONFIG.skills.iron.reduction))
+          : w.biteDamage;
+        p.health -= bite;
         p.hurtFlash = 0.7;
         this.renderer.addShake(CONFIG.shakeOnBite);
         this.sounds.bite();
         this.feedback('medium');
         spawnParticles(this.particles, p.x, p.y, '#e5484d', 12);
-        spawnFloatText(this.floatTexts, p.x, p.y - 30, `-${w.biteDamage} HP`, '#ff6b6b');
+        spawnFloatText(this.floatTexts, p.x, p.y - 30, `-${bite} HP`, '#ff6b6b');
       }
       // Standing in firelight burns wolves.
       if (litFires.some((f) => dist(w.x, w.y, f.x, f.y) < CONFIG.campfireLightRadius * 0.8)) {
@@ -457,6 +525,47 @@ export class Game {
       }
     }
 
+    // Projectiles: arrows + ember fireballs fly straight (eased by
+    // their fixed speed, never teleported), hit the first monster in
+    // their path, and expire. Held projectiles (storm staging) stay
+    // frozen mid-flight with ember wisps, so the still shows the throw.
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      if (pr.held) {
+        if (Math.random() < dt * 10) spawnParticles(this.particles, pr.x, pr.y, '#ff7010', 1, 30);
+        continue;
+      }
+      pr.life -= dt;
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+      if (pr.kind === 'arrow' && Math.random() < 0.6) {
+        spawnParticles(this.particles, pr.x, pr.y, 'rgba(255,233,176,0.8)', 1, 12);
+      } else if (pr.kind === 'fireball') {
+        spawnParticles(this.particles, pr.x, pr.y, '#ff7010', 1, 40);
+      }
+      let hit = null;
+      for (const w of this.wolves) {
+        if (dist(pr.x, pr.y, w.x, w.y) < 28) { hit = w; break; }
+      }
+      if (hit) {
+        hit.health -= pr.damage;
+        hit.hurtFlash = 0.4;
+        this.sounds.hit();
+        this.feedback('medium');
+        spawnParticles(this.particles, hit.x, hit.y, '#ffb347', CONFIG.hitParticleCount);
+        spawnFloatText(this.floatTexts, hit.x, hit.y - 26, `-${pr.damage}`, '#ffd166');
+        if (pr.kind === 'fireball') {
+          hit.burnT = CONFIG.skills.ember.burnSec;
+          hit.burnDps = CONFIG.skills.ember.burnDps;
+          spawnParticles(this.particles, hit.x, hit.y, '#ff7010', 12, 120);
+          spawnFloatText(this.floatTexts, hit.x, hit.y - 44, 'Burning!', '#ff9a30');
+        }
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+      if (pr.life <= 0) this.projectiles.splice(i, 1);
+    }
+
     this.handleActions(dt);
     this.centerCamera(false, dt);
 
@@ -490,6 +599,15 @@ export class Game {
 
     if (inp.craftToggle) this.setCraftOpen(!this.craftOpen);
 
+    // Weapon switching: Tab cycles owned weapons (+ unarmed); 1/2/3
+    // stay consumables (the old 1–4 weapon plan conflicted with them).
+    if (inp.weaponCycle) this.cycleWeapon();
+    // Skills: Q / R / F while playing. (R also restarts, but only on
+    // the won/lost screen — see loop(); the two never fire together.)
+    if (inp.skillEmber) this.trySkill('ember');
+    if (inp.skillPower) this.trySkill('power');
+    if (inp.skillIron) this.trySkill('iron');
+
     if (inp.eatSlot > 0) {
       const gained = eatItem(p.inventory, inp.eatSlot);
       if (gained > 0) {
@@ -513,6 +631,99 @@ export class Game {
     this.interactBuffer = Math.max(0, this.interactBuffer - dt);
     if (this.attackBuffer > 0 && p.attackCooldown <= 0) { this.attackBuffer = 0; this.swing(); }
     if (this.interactBuffer > 0) { this.interactBuffer = 0; this.interact(); }
+  }
+
+  // --- weapons + skills (fix 5) ---
+
+  ownedWeapons() {
+    return CONFIG.weaponOrder.filter((w) => (this.player.inventory[w] || 0) > 0);
+  }
+
+  // Tab cycles: unarmed -> owned weapons in order -> unarmed again.
+  // Clicking a slot selects it; clicking the selected slot deselects.
+  cycleWeapon() {
+    const owned = this.ownedWeapons();
+    if (owned.length === 0) {
+      this.sounds.denied();
+      this.showMessage('No weapon yet — craft one (C).', 2.5);
+      return;
+    }
+    const cur = this.selectedWeapon ? owned.indexOf(this.selectedWeapon) : -1;
+    const next = cur >= owned.length - 1 ? null : owned[cur + 1];
+    this.selectWeapon(next);
+  }
+
+  selectWeapon(id) {
+    if (id && (this.player.inventory[id] || 0) <= 0) return; // cannot select an unowned weapon
+    this.selectedWeapon = id;
+    if (id) {
+      this.showMessage(`${CONFIG.weapons[id].label} selected.`, 1.5);
+      this.sounds.pickup();
+    }
+    this.updateHud(true);
+  }
+
+  trySkill(name) {
+    const sk = this.skills[name];
+    const cfg = CONFIG.skills[name];
+    if (sk.cd > 0) {
+      this.sounds.denied();
+      this.showMessage(`${cfg.label} is on cooldown (${Math.ceil(sk.cd)}s).`, 1.5);
+      return;
+    }
+    const p = this.player;
+    if (name === 'ember') {
+      this.fireEmber();
+      sk.cd = cfg.cd;
+    } else if (name === 'power') {
+      sk.armed = true;
+      sk.armT = cfg.armSec;
+      sk.cd = cfg.cd;
+      this.sounds.swing();
+      this.showMessage('Power Strike ready — your next hit deals double damage!', 2.5);
+      spawnFloatText(this.floatTexts, p.x, p.y - 34, 'POWER STRIKE!', '#ffd166');
+      spawnParticles(this.particles, p.x, p.y, '#ffd166', 10, 90);
+    } else if (name === 'iron') {
+      sk.active = cfg.durSec;
+      sk.cd = cfg.cd;
+      this.sounds.craft();
+      this.showMessage('Iron Skin — you take half damage for 4 seconds!', 2.5);
+      spawnFloatText(this.floatTexts, p.x, p.y - 34, 'IRON SKIN!', '#9fd4ff');
+      spawnParticles(this.particles, p.x, p.y, '#9fd4ff', 12, 90);
+    }
+    this.updateHud(true);
+  }
+
+  // Bow: loose an arrow toward the aim point (pooled projectile).
+  fireArrow() {
+    const p = this.player;
+    const cfg = CONFIG.weapons.bow;
+    const a = Math.atan2(this.input.aimY - p.y, this.input.aimX - p.x);
+    this.projectiles.push({
+      kind: 'arrow',
+      x: p.x + Math.cos(a) * 34, y: p.y + Math.sin(a) * 34,
+      vx: Math.cos(a) * CONFIG.arrowSpeed, vy: Math.sin(a) * CONFIG.arrowSpeed,
+      life: CONFIG.arrowLifeSec, damage: cfg.damage,
+    });
+    p.swingAnim = 1;
+    this.sounds.swing();
+  }
+
+  // Ember Throw: a fireball toward the aim point; on hit it deals
+  // damage and sets the monster burning (DoT in update()).
+  fireEmber() {
+    const p = this.player;
+    const cfg = CONFIG.skills.ember;
+    const a = Math.atan2(this.input.aimY - p.y, this.input.aimX - p.x);
+    this.projectiles.push({
+      kind: 'fireball',
+      x: p.x + Math.cos(a) * 34, y: p.y + Math.sin(a) * 34,
+      vx: Math.cos(a) * cfg.speed, vy: Math.sin(a) * cfg.speed,
+      life: cfg.life, damage: cfg.damage,
+    });
+    p.swingAnim = 1;
+    this.sounds.fireIgnite();
+    spawnParticles(this.particles, p.x + Math.cos(a) * 34, p.y + Math.sin(a) * 34, '#ff7010', 8, 100);
   }
 
   interact() {
@@ -582,38 +793,56 @@ export class Game {
 
   swing() {
     const p = this.player;
-    p.attackCooldown = CONFIG.attackCooldownSec;
-    p.swingAnim = 1;
-    this.sounds.swing();
-    const hasSpear = p.inventory.spear > 0;
-    const dmg = hasSpear ? CONFIG.spearDamage : CONFIG.axeDamage;
     // The swing goes where the player aimed, right now — the click must
     // read instantly, not wait for the facing to catch up over frames.
     const aimAngle = Math.atan2(this.input.aimY - p.y, this.input.aimX - p.x);
     p.angle = aimAngle;
+    // Bow is ranged: a click looses an arrow instead of swinging.
+    if (this.selectedWeapon === 'bow') {
+      p.attackCooldown = CONFIG.weapons.bow.cooldown;
+      this.fireArrow();
+      return;
+    }
+    const stat = this.selectedWeapon ? CONFIG.weapons[this.selectedWeapon] : null;
+    const range = stat ? stat.range : CONFIG.attackRange;
+    const arc = stat ? stat.arc : CONFIG.attackArcRadians;
+    p.attackCooldown = stat ? stat.cooldown : CONFIG.attackCooldownSec;
+    p.swingAnim = 1;
+    this.sounds.swing();
+    // Power Strike: the next hit deals double damage + double knockback.
+    let mult = 1;
+    if (this.skills.power.armed) {
+      mult = CONFIG.skills.power.mult;
+      this.skills.power.armed = false;
+      this.skills.power.armT = 0;
+    }
+    const baseDmg = stat ? stat.damage : CONFIG.axeDamage;
+    const dmg = baseDmg * mult;
 
     // Wolves first: nearest wolf inside range and the aim arc.
     let bestWolf = null;
-    let bestD = CONFIG.attackRange;
+    let bestD = range;
     for (const w of this.wolves) {
       const d = dist(p.x, p.y, w.x, w.y);
       if (d > bestD) continue;
       const a = Math.atan2(w.y - p.y, w.x - p.x);
       let diff = Math.abs(a - aimAngle);
       if (diff > Math.PI) diff = Math.PI * 2 - diff;
-      if (diff < CONFIG.attackArcRadians) { bestWolf = w; bestD = d; }
+      if (diff < arc) { bestWolf = w; bestD = d; }
     }
     if (bestWolf) {
       bestWolf.health -= dmg;
       bestWolf.hurtFlash = 0.4;
       this.renderer.addShake(CONFIG.shakeOnChop);
       this.sounds.hit();
-      this.feedback('medium');
-      spawnParticles(this.particles, bestWolf.x, bestWolf.y, '#ffb347', CONFIG.hitParticleCount);
-      spawnFloatText(this.floatTexts, bestWolf.x, bestWolf.y - 26, `-${dmg}`, '#ffd166');
-      // Knock the wolf back along the swing.
-      bestWolf.x += Math.cos(p.angle) * 26;
-      bestWolf.y += Math.sin(p.angle) * 26;
+      this.feedback(mult > 1 ? 'large' : 'medium');
+      spawnParticles(this.particles, bestWolf.x, bestWolf.y, '#ffb347', CONFIG.hitParticleCount + (mult > 1 ? 8 : 0));
+      spawnFloatText(this.floatTexts, bestWolf.x, bestWolf.y - 26, mult > 1 ? `-${dmg}!` : `-${dmg}`, '#ffd166');
+      // Knock the wolf back along the swing (axe hits harder, power
+      // strikes double it).
+      const kb = (this.selectedWeapon === 'axe' ? 40 : 26) * mult;
+      bestWolf.x += Math.cos(p.angle) * kb;
+      bestWolf.y += Math.sin(p.angle) * kb;
       return;
     }
 
@@ -775,18 +1004,85 @@ export class Game {
       bar.innerHTML = html;
       bar.dataset.html = html;
     }
-    // Quest tracker: live kill counters per monster kind. Re-rendered
-    // only when the text changes, like the inventory bar.
+    // Quest tracker: one SEPARATE progress bar per mission (fix 5) —
+    // a thin bar under each quest line, filling with kills. Each bar
+    // has its own colour (matching its dot) plus the count label, so
+    // colour is never the only signal. Re-rendered only when the HTML
+    // changes, like the inventory bar.
     const qlist = $('quest-list');
     const qcolors = { wolf: '#8a8f98', orc: '#6a8f5f', skeleton: '#e8e4d8', spider: '#8a6aa8' };
     let qhtml = '';
     for (const q of this.quests) {
-      qhtml += `<div class="quest-row${q.done ? ' done' : ''}"><span class="quest-dot" style="background:${qcolors[q.kind] || '#888'}"></span>` +
-        `Slay ${q.target} ${q.label} <b>(${q.count}/${q.target})</b>${q.done ? ' ✓' : ''}</div>`;
+      const pct = Math.round((q.count / q.target) * 100);
+      const col = qcolors[q.kind] || '#888';
+      qhtml += `<div class="quest-row${q.done ? ' done' : ''}"><span class="quest-dot" style="background:${col}"></span>` +
+        `Slay ${q.target} ${q.label} <b>(${q.count}/${q.target})</b>${q.done ? ' ✓' : ''}</div>` +
+        `<div class="quest-bar"><div class="quest-fill" style="width:${pct}%;background:${col}"></div></div>`;
     }
     if (qlist.dataset.html !== qhtml) {
       qlist.innerHTML = qhtml;
       qlist.dataset.html = qhtml;
+    }
+    // Weapon bar: 4 slots (Bow / Sword / Spear / Axe). Unowned = locked
+    // and dark; owned = bright; selected = bright border + glow. The
+    // state is shown by border/opacity only (no state text — the slot
+    // is too narrow for icon + name + state).
+    // Built ONCE; classes updated in place afterwards — re-rendering
+    // innerHTML every frame would detach the slot under a player's
+    // click (found by the fix-5 probe: Playwright could not click a
+    // skill slot while its cooldown re-rendered the bar each frame).
+    const wbar = $('weapon-bar');
+    if (!wbar.dataset.built) {
+      const wicons = { bow: '🏹', sword: '⚔️', spear: '🔱', axe: '🪓' };
+      let whtml = '';
+      for (const id of CONFIG.weaponOrder) {
+        whtml += `<div class="wslot" data-weapon="${id}" title="${CONFIG.weapons[id].label}">` +
+          `<span class="wslot-icon">${wicons[id]}</span><span class="wslot-name">${CONFIG.weapons[id].label}</span></div>`;
+      }
+      wbar.innerHTML = whtml;
+      wbar.dataset.built = '1';
+    }
+    for (const id of CONFIG.weaponOrder) {
+      const slot = wbar.querySelector(`[data-weapon="${id}"]`);
+      const owned = (p.inventory[id] || 0) > 0;
+      const sel = this.selectedWeapon === id;
+      slot.classList.toggle('locked', !owned);
+      slot.classList.toggle('selected', sel);
+      slot.title = `${CONFIG.weapons[id].label}${owned ? (sel ? ' — selected' : ' — owned') : ' — not crafted yet'}`;
+    }
+    // Skill bar: 4 slots (Dash / Ember / Power / Iron Skin) with their
+    // key labels. A slot on cooldown shows a dark overlay that shrinks
+    // + the seconds left; the active skill (Iron Skin running, Power
+    // armed) glows. Dash mirrors the player's own dash cooldown.
+    // Built ONCE like the weapon bar (same detach reason); only the
+    // overlay height, the seconds number and the classes update.
+    const sbar = $('skill-bar');
+    if (!sbar.dataset.built) {
+      const sicons = { dash: '💨', ember: '🔥', power: '💥', iron: '🛡️' };
+      const skeys = { dash: 'Shift', ember: 'Q', power: 'R', iron: 'F' };
+      let shtml = '';
+      for (const id of ['dash', 'ember', 'power', 'iron']) {
+        const cfg = CONFIG.skills[id];
+        shtml += `<div class="sslot" data-skill="${id}" title="${cfg.label} (${skeys[id]})">` +
+          `<span class="sslot-icon">${sicons[id]}</span><span class="sslot-name">${cfg.short}</span>` +
+          `<span class="sslot-key">${skeys[id]}</span>` +
+          `<div class="cd-overlay"></div><span class="cd-num"></span></div>`;
+      }
+      sbar.innerHTML = shtml;
+      sbar.dataset.built = '1';
+    }
+    for (const id of ['dash', 'ember', 'power', 'iron']) {
+      const slot = sbar.querySelector(`[data-skill="${id}"]`);
+      const sk = this.skills[id];
+      const cfg = CONFIG.skills[id];
+      const skeys = { dash: 'Shift', ember: 'Q', power: 'R', iron: 'F' };
+      const active = (id === 'iron' && sk.active > 0) || (id === 'power' && sk.armed);
+      slot.classList.toggle('cooling', sk.cd > 0);
+      slot.classList.toggle('active', active);
+      const pct = sk.cdMax > 0 ? Math.round((sk.cd / sk.cdMax) * 100) : 0;
+      slot.querySelector('.cd-overlay').style.height = sk.cd > 0 ? `${pct}%` : '0%';
+      slot.querySelector('.cd-num').textContent = sk.cd > 0 ? String(Math.ceil(sk.cd)) : '';
+      slot.title = `${cfg.label} (${skeys[id]})${sk.cd > 0 ? ` — ${Math.ceil(sk.cd)}s cooldown` : ''}`;
     }
     // Sun/moon dial.
     const dial = $('hud-dial');

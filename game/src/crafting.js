@@ -7,6 +7,10 @@ import { CONFIG, RECIPE_ORDER, RECIPE_INFO } from './config.js';
 export function canCraft(inv, recipeId, nearLitFire) {
   const cost = CONFIG.recipes[recipeId];
   if (!cost) return { ok: false, reason: 'Unknown recipe.' };
+  // Weapons are one per player: a second copy is a wasted craft.
+  if (RECIPE_INFO[recipeId]?.weapon && (inv[recipeId] || 0) > 0) {
+    return { ok: false, reason: 'Owned.' };
+  }
   for (const [item, n] of Object.entries(cost)) {
     if ((inv[item] || 0) < n) return { ok: false, reason: `Need ${n} ${item}.` };
   }

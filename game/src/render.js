@@ -74,6 +74,15 @@ export class Renderer {
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
+    // --- rim light (fix 5): a cool directional from the north (behind
+    // the subjects from the camera's south-side view), NO shadow — it
+    // rims the hero's orange cloak + every monster's edge at night so
+    // nothing dissolves into a black silhouette. Intensity follows the
+    // day/night blend in updateLighting; it follows the view centre.
+    this.rim = new THREE.DirectionalLight(0xbdd0ff, 0);
+    this.scene.add(this.rim);
+    this.scene.add(this.rim.target);
+
     // --- camera follow state (camera-systems): exp smoothing with a
     // real dt (rate ~8), deadzone, eased look-ahead from game.js's
     // velocity lead, view clamped by game.js, hard-cut on big jumps ---
@@ -94,6 +103,54 @@ export class Renderer {
     this.heroGroup = makeHero();
     this.heroGroup.scale.setScalar(CONFIG.playerDrawScale);
     this.scene.add(this.heroGroup);
+
+    // --- Iron Skin ring (fix 5, round 2): the first attempt was a big
+    // translucent SPHERE around the hero — it read as a hamster ball
+    // and dominated the night shot. Now it is a flat glowing RING on
+    // the ground under the hero (a magic circle) + a steel-blue tint
+    // on the cloak (see animateHero's iron param). Visible only while
+    // Iron Skin is active. The ring lives inside heroGroup (draw scale
+    // 2.0), so its local radii 34/44 land at 68/88 world units.
+    this.ironShield = new THREE.Mesh(
+      new THREE.RingGeometry(34, 44, 32),
+      new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    this.ironShield.rotation.x = -Math.PI / 2;
+    this.ironShield.position.y = 3;
+    this.ironShield.visible = false;
+    this.heroGroup.add(this.ironShield);
+
+    // --- projectile pool (fix 5): 10 arrows + 4 fireballs, prebuilt,
+    // zero alloc per shot — the game only moves them, never creates one
+    this.arrowPool = [];
+    for (let i = 0; i < 10; i++) {
+      const g = new THREE.Group();
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 20, 6), MAT.woodDark);
+      shaft.rotation.z = Math.PI / 2;
+      shaft.castShadow = true;
+      g.add(shaft);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4, 6), MAT.steelHero);
+      tip.rotation.z = -Math.PI / 2;
+      tip.position.x = 12;
+      tip.castShadow = true;
+      g.add(tip);
+      g.visible = false;
+      this.scene.add(g);
+      this.arrowPool.push(g);
+    }
+    this.firePool = [];
+    for (let i = 0; i < 4; i++) {
+      const g = new THREE.Group();
+      // Big enough to read at game scale (fix 5, round 2): the first
+      // fireball (r=5) was a ~6px dot in the storm still.
+      const core = new THREE.Mesh(new THREE.SphereGeometry(9, 10, 8), MAT.flame);
+      g.add(core);
+      const inner = new THREE.Mesh(new THREE.SphereGeometry(5, 8, 6), MAT.flameInner);
+      g.add(inner);
+      g.visible = false;
+      this.scene.add(g);
+      this.firePool.push(g);
+    }
 
     // --- pooled dynamic objects (keyed by the game object) ---
     this.monsterGroups = new Map();
@@ -215,6 +272,7 @@ export class Renderer {
     this.updateCamera(state, dt, time);
     this.syncHero(state, time, dt);
     this.syncGhosts(state);
+    this.syncProjectiles(state, time);
     this.syncMonsters(state, time, dt);
     this.syncDeer(state, time, dt);
     this.syncStructures(state, time, dt);
@@ -245,6 +303,9 @@ export class Renderer {
       this.pPoints.visible = false;
       this.rainLines.visible = false;
       for (const g of this.ghosts) g.visible = false;
+      this.ironShield.visible = false;
+      for (const g of this.arrowPool) g.visible = false;
+      for (const g of this.firePool) g.visible = false;
     }
   }
 
@@ -256,10 +317,10 @@ export class Renderer {
     // view centre (never a huge frustum).
     _c1.setHex(0xffe0b3).lerp(_c2.setHex(0x8aa0ff), 1 - d);
     this.sun.color.copy(_c1);
-    // Night floor lifted (fix 4): the moon must stay a real key light
-    // (1.0, not 0.55) or the monsters dissolve into black silhouettes
-    // and the night/storm shots fail the character test.
-    this.sun.intensity = lerp(1.0, 2.6, d);
+    // Night floor lifted again (fix 5): the moon must stay a real key
+    // light (1.15, not 1.0) or the monsters dissolve into black
+    // silhouettes and the night/storm shots fail the character test.
+    this.sun.intensity = lerp(1.15, 2.6, d);
     this.sun.position.set(
       this.camTarget.x + lerp(-300, 400, d),
       lerp(600, 700, d),
@@ -267,12 +328,20 @@ export class Renderer {
     );
     this.sun.target.position.set(this.camTarget.x, 0, this.camTarget.z);
     this.sun.target.updateMatrixWorld();
+    // Rim light: cool edge light from the north, strong at night (1.15),
+    // a whisper by day (0.15). It follows the view centre so the hero
+    // and the monsters near him are always rimmed, whichever way the
+    // camera looks.
+    this.rim.intensity = lerp(1.15, 0.15, d);
+    this.rim.position.set(this.camTarget.x - 180, 240, this.camTarget.z - 320);
+    this.rim.target.position.set(this.camTarget.x, 0, this.camTarget.z);
+    this.rim.target.updateMatrixWorld();
     // Hemisphere fill follows the same day/night blend.
     _c1.setHex(0xbfd9ff).lerp(_c2.setHex(0x1a2a4a), 1 - d);
     this.hemi.color.copy(_c1);
     _c1.setHex(0x4a7a3a).lerp(_c2.setHex(0x1a2416), 1 - d);
     this.hemi.groundColor.copy(_c1);
-    this.hemi.intensity = lerp(0.55, 0.9, d) + flash * 0.9;
+    this.hemi.intensity = lerp(0.62, 0.9, d) + flash * 0.9;
     // Fog + background: day haze, night dark blue. Lightning lifts both.
     _c1.setHex(0x9ab8d8).lerp(_c2.setHex(0x0d1626), 1 - d);
     if (flash > 0) _c1.lerp(_c3.setHex(0xffffff), flash * 0.35);
@@ -338,7 +407,46 @@ export class Renderer {
     animateHero(this.heroGroup, dt, time, p.moving, Math.min(1, speed / CONFIG.playerSpeed), p.swingAnim, p.hurtFlash);
     const parts = this.heroGroup.userData.parts;
     parts.torch.visible = (p.inventory.torch || 0) > 0;
-    parts.torchLight.intensity = parts.torch.visible ? lerp(3.0, 0.8, state.daylight) : 0;
+    parts.torchLight.intensity = parts.torch.visible ? lerp(3.6, 0.8, state.daylight) : 0;
+    // Selected weapon: only the chosen one shows in the right hand.
+    // Unarmed (null) holds nothing — the hero chops with bare hands.
+    const w = state.weapon || null;
+    parts.spear.visible = w === 'spear';
+    parts.bow.visible = w === 'bow';
+    parts.sword.visible = w === 'sword';
+    parts.axe.visible = w === 'axe';
+    // Iron Skin: a glowing ring on the ground under the hero, pulsing
+    // gently while active so the skill reads in a still.
+    this.ironShield.visible = !!state.ironActive;
+    if (this.ironShield.visible) {
+      this.ironShield.material.opacity = 0.4 + 0.15 * Math.sin(time * 6);
+    }
+    // Power Strike armed: the held weapon glows ember-hot.
+    MAT.steelHero.emissive.setRGB(state.powerArmed ? 0.55 : 0, state.powerArmed ? 0.2 : 0, 0);
+  }
+
+  syncProjectiles(state, time) {
+    const list = state.projectiles || [];
+    let ai = 0;
+    let fi = 0;
+    for (const pr of list) {
+      if (pr.kind === 'arrow' && ai < this.arrowPool.length) {
+        const g = this.arrowPool[ai++];
+        const gy = groundHeightAt(state.world, pr.x, pr.y);
+        g.position.set(pr.x, gy + 22, pr.y);
+        g.rotation.y = -Math.atan2(pr.vy, pr.vx);
+        g.visible = true;
+      } else if (pr.kind === 'fireball' && fi < this.firePool.length) {
+        const g = this.firePool[fi++];
+        const gy = groundHeightAt(state.world, pr.x, pr.y);
+        const pulse = 1 + Math.sin(time * 18) * 0.15;
+        g.position.set(pr.x, gy + 30, pr.y);
+        g.scale.setScalar(pulse);
+        g.visible = true;
+      }
+    }
+    for (let i = ai; i < this.arrowPool.length; i++) this.arrowPool[i].visible = false;
+    for (let i = fi; i < this.firePool.length; i++) this.firePool[i].visible = false;
   }
 
   syncGhosts(state) {
@@ -422,11 +530,16 @@ export class Renderer {
       const lit = !!s.lit && (s.kind !== 'campfire' || s.fuel > 0);
       // Flame flicker (eased, never a snap) + light, only when lit.
       parts.flame.visible = lit;
+      // Campfire flame enlarged (fix 5): the night shot's fire must
+      // read as a fire, not a candle next to the torch.
+      parts.flame.scale.setScalar(s.kind === 'campfire' ? 1.3 : 1);
       if (lit) {
         const f = 1 + Math.sin(time * 11 + s.x * 0.13) * 0.16 + Math.sin(time * 23 + s.y * 0.07) * 0.08;
         parts.flameOut.scale.set(f, 1 + Math.sin(time * 13 + s.x) * 0.2, f);
         parts.flameIn.scale.set(f, 1 + Math.sin(time * 17) * 0.24, f);
-        parts.light.intensity = (s.kind === 'pyre' ? 4.5 : 3.2) * (0.9 + 0.2 * Math.sin(time * 12 + s.x));
+        // Campfire light lifted (fix 5): the night shot's fire must read
+        // as a pool of light, not a candle next to the torch.
+        parts.light.intensity = (s.kind === 'pyre' ? 4.5 : 3.8) * (0.9 + 0.2 * Math.sin(time * 12 + s.x));
       } else {
         parts.light.intensity = 0;
       }

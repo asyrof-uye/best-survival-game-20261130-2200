@@ -19,23 +19,24 @@ export const MAT = {
   boot: new THREE.MeshStandardMaterial({ color: 0x3a2a1a, roughness: 0.9 }),
   pack: new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 0.95 }),
   steel: new THREE.MeshStandardMaterial({ color: 0xd8d8dc, roughness: 0.35, metalness: 0.7 }),
+  steelHero: new THREE.MeshStandardMaterial({ color: 0xd8d8dc, roughness: 0.35, metalness: 0.7 }), // hero weapons only — glows ember-hot while Power Strike is armed
   wood: new THREE.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.9 }),
   woodDark: new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.95 }),
   flame: new THREE.MeshStandardMaterial({ color: 0xffa030, emissive: 0xff7010, emissiveIntensity: 2.2, roughness: 0.6 }),
   flameInner: new THREE.MeshStandardMaterial({ color: 0xffe9a0, emissive: 0xffc040, emissiveIntensity: 3.0, roughness: 0.5 }),
   wolfFur: new THREE.MeshStandardMaterial({ color: 0x5a5f6a, roughness: 0.95 }),
   wolfDark: new THREE.MeshStandardMaterial({ color: 0x3c4048, roughness: 0.95 }),
-  wolfEye: new THREE.MeshStandardMaterial({ color: 0xff8830, emissive: 0xff5500, emissiveIntensity: 2.5 }),
+  wolfEye: new THREE.MeshStandardMaterial({ color: 0xff8830, emissive: 0xff5500, emissiveIntensity: 3.5 }),
   orcSkin: new THREE.MeshStandardMaterial({ color: 0x6a8f5f, roughness: 0.9 }),
   orcDark: new THREE.MeshStandardMaterial({ color: 0x4a6a42, roughness: 0.95 }),
-  orcEye: new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xcc1100, emissiveIntensity: 2.0 }),
+  orcEye: new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xcc1100, emissiveIntensity: 3.0 }),
   bone: new THREE.MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.8 }),
   boneDark: new THREE.MeshStandardMaterial({ color: 0xb8b4a8, roughness: 0.85 }),
   socket: new THREE.MeshStandardMaterial({ color: 0x14100c, roughness: 1.0 }),
-  spiderBody: new THREE.MeshStandardMaterial({ color: 0x5c4480, roughness: 0.85 }),
-  spiderDark: new THREE.MeshStandardMaterial({ color: 0x2e2140, roughness: 0.9 }),
-  spiderEye: new THREE.MeshStandardMaterial({ color: 0xc080ff, emissive: 0x9040ff, emissiveIntensity: 2.5 }),
-  hourglass: new THREE.MeshStandardMaterial({ color: 0xff7010, emissive: 0xff4400, emissiveIntensity: 2.5 }),
+  spiderBody: new THREE.MeshStandardMaterial({ color: 0x6e5296, roughness: 0.85 }),
+  spiderDark: new THREE.MeshStandardMaterial({ color: 0x3a2a55, roughness: 0.9 }),
+  spiderEye: new THREE.MeshStandardMaterial({ color: 0xc080ff, emissive: 0x9040ff, emissiveIntensity: 3.5 }),
+  hourglass: new THREE.MeshStandardMaterial({ color: 0xff7010, emissive: 0xff4400, emissiveIntensity: 3.2 }),
   deerFur: new THREE.MeshStandardMaterial({ color: 0xc8a878, roughness: 0.95 }),
   deerDark: new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.95 }),
   leaf: new THREE.MeshStandardMaterial({ color: 0x2e6b2e, roughness: 0.95 }),
@@ -156,7 +157,7 @@ export function makeHero() {
   const shaft = cyl(1.1, 1.1, 46, MAT.wood, 8);
   shaft.position.y = 12;
   spear.add(shaft);
-  const tip = cone(2.2, 9, MAT.steel, 8);
+  const tip = cone(2.2, 9, MAT.steelHero, 8);
   tip.position.y = 39;
   spear.add(tip);
   spear.position.set(2, -15, 0);
@@ -164,6 +165,65 @@ export function makeHero() {
   spear.rotation.x = 0.12;
   parts.armR.add(spear);
   parts.spear = spear;
+
+  // --- bow: curved limb + string + nocked arrow, in the RIGHT hand ---
+  // (Fix 5: the hero holds the SELECTED weapon; render.js toggles
+  // spear/bow/sword/axe visibility by game.selectedWeapon.)
+  const bow = new THREE.Group();
+  const bowLimb = new THREE.Mesh(new THREE.TorusGeometry(15, 1.3, 8, 16, Math.PI * 1.1), MAT.wood);
+  bowLimb.castShadow = true;
+  bowLimb.rotation.z = Math.PI / 2 - Math.PI * 0.55;
+  bow.add(bowLimb);
+  const bowString = box(1, 26, 1, MAT.white);
+  bowString.position.set(-8.5, 0, 0);
+  bow.add(bowString);
+  const bowArrow = cyl(0.7, 0.7, 22, MAT.woodDark, 6);
+  bowArrow.rotation.z = Math.PI / 2;
+  bowArrow.position.set(2, 0, 0);
+  bow.add(bowArrow);
+  const bowTip = cone(1.4, 4, MAT.steelHero, 6);
+  bowTip.rotation.z = -Math.PI / 2;
+  bowTip.position.set(14, 0, 0);
+  bow.add(bowTip);
+  bow.position.set(2, -15, 0);
+  bow.rotation.z = -0.15;
+  parts.armR.add(bow);
+  parts.bow = bow;
+
+  // --- sword: steel blade + guard + grip, in the RIGHT hand ---
+  const sword = new THREE.Group();
+  const blade = box(3.2, 26, 1.0, MAT.steelHero);
+  blade.position.y = 14;
+  sword.add(blade);
+  const swordTip = cone(1.6, 5, MAT.steelHero, 4);
+  swordTip.position.y = 29;
+  sword.add(swordTip);
+  const guard = box(11, 2.2, 2.6, MAT.woodDark);
+  guard.position.y = 1;
+  sword.add(guard);
+  const grip = cyl(1.4, 1.4, 7, MAT.woodDark, 8);
+  grip.position.y = -3.5;
+  sword.add(grip);
+  sword.position.set(2, -15, 0);
+  sword.rotation.z = -0.5;
+  parts.armR.add(sword);
+  parts.sword = sword;
+
+  // --- axe: long haft + broad steel head, in the RIGHT hand ---
+  const axe = new THREE.Group();
+  const haft = cyl(1.3, 1.3, 32, MAT.wood, 8);
+  haft.position.y = 8;
+  axe.add(haft);
+  const axeHead = box(11, 9, 2.2, MAT.steelHero);
+  axeHead.position.set(5, 22, 0);
+  axe.add(axeHead);
+  const axeEdge = box(2.5, 9, 2.6, MAT.steelHero);
+  axeEdge.position.set(11, 22, 0);
+  axe.add(axeEdge);
+  axe.position.set(2, -15, 0);
+  axe.rotation.z = -0.5;
+  parts.armR.add(axe);
+  parts.axe = axe;
 
   // --- torch: short shaft + flame, in the LEFT hand (shown only when
   // the player owns a torch; render.js toggles visibility) ---
@@ -509,15 +569,17 @@ export function makeSpiderModel() {
   ceph.position.set(6, 9, 0);
   g.add(ceph);
   parts.abdomen = abdomen;
-  // Hourglass: two large ember cones tip-to-tip on the abdomen's top
+  // Hourglass: two LARGE ember cones tip-to-tip on the abdomen's top
   // (dorsal, so the 45-degree camera sees it). Big + emissive so the
-  // spider reads as a spider from above, not a dark blob.
-  const hgUp = cone(3.4, 4.5, MAT.hourglass, 6);
-  hgUp.position.set(-8, 19.5, 0);
+  // spider reads as a spider from above, not a dark blob. (Fix 5:
+  // cones enlarged ~30% and the body lightened — the fix-4 hourglass
+  // was a dot at thumbnail size.)
+  const hgUp = cone(4.4, 6, MAT.hourglass, 6);
+  hgUp.position.set(-8, 21, 0);
   g.add(hgUp);
-  const hgDown = cone(3.4, 4.5, MAT.hourglass, 6);
+  const hgDown = cone(4.4, 6, MAT.hourglass, 6);
   hgDown.rotation.x = Math.PI;
-  hgDown.position.set(-8, 17, 0);
+  hgDown.position.set(-8, 18, 0);
   g.add(hgDown);
   // Four violet eyes on the front (larger, so they read at game scale).
   for (const [y, z] of [[11, -2.5], [11, 2.5], [8, -3.5], [8, 3.5]]) {
@@ -639,13 +701,13 @@ export function animateMonster(g, kind, dt, time, moving, speedFrac, state, stat
       const k = Math.min(1, stateTime / Math.max(0.05, telegraphSec));
       g.scale.y = 1 - 0.14 * k;
       g.scale.x = 1 + 0.06 * k;
-      MAT.wolfEye.emissiveIntensity = 2.5 + 3.5 * k;
+      MAT.wolfEye.emissiveIntensity = 3.5 + 3.5 * k;
     } else if (state === 'lunge') {
       g.scale.x = 1.18; g.scale.y = 0.92;
-      MAT.wolfEye.emissiveIntensity = 2.5;
+      MAT.wolfEye.emissiveIntensity = 3.5;
     } else {
       g.scale.x = 1; g.scale.y = 1;
-      MAT.wolfEye.emissiveIntensity = 2.5;
+      MAT.wolfEye.emissiveIntensity = 3.5;
     }
   } else if (kind === 'orc') {
     p.legL.rotation.z = s * 0.4; p.legR.rotation.z = s2 * 0.4;
@@ -677,13 +739,13 @@ export function animateMonster(g, kind, dt, time, moving, speedFrac, state, stat
       const k = Math.min(1, stateTime / Math.max(0.05, telegraphSec));
       g.scale.y = 1 - 0.18 * k; // rears back, then springs
       g.scale.x = 1 + 0.08 * k;
-      MAT.hourglass.emissiveIntensity = 2.5 + 4 * k;
+      MAT.hourglass.emissiveIntensity = 3.2 + 4 * k;
     } else if (state === 'lunge') {
       g.scale.x = 1.15; g.scale.y = 0.95;
-      MAT.hourglass.emissiveIntensity = 2.5;
+      MAT.hourglass.emissiveIntensity = 3.2;
     } else {
       g.scale.x = 1; g.scale.y = 1;
-      MAT.hourglass.emissiveIntensity = 2.5;
+      MAT.hourglass.emissiveIntensity = 3.2;
     }
   } else if (kind === 'deer') {
     p.legFL.rotation.z = s * 0.45; p.legBR.rotation.z = s * 0.45;

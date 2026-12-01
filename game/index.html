@@ -40,7 +40,11 @@
     <div id="quest-list"></div>
   </div>
 
-  <!-- Bottom: inventory + action buttons -->
+  <!-- Bottom: weapon + skill bars, then inventory + action buttons -->
+  <div id="hud-bars">
+    <div id="weapon-bar" title="Weapons — Tab to cycle, click to select"></div>
+    <div id="skill-bar" title="Skills — click a slot or press its key"></div>
+  </div>
   <div id="hud-bottom">
     <div id="inventory-bar"></div>
     <div id="action-btns">
@@ -48,7 +52,7 @@
       <button id="mute-btn" title="Mute (M)">Sound: ON (M)</button>
     </div>
   </div>
-  <div id="hint-bar">WASD move · Mouse aim · Click chop / fight · E gather / use · Shift dash · 1 berry · 2 meal · 3 fish · C craft · P pause</div>
+  <div id="hint-bar">WASD move · Mouse aim · Click chop / fight · E gather / use · Shift dash · 1 berry · 2 meal · 3 fish · Tab weapon · Q ember · R power · F iron skin · C craft · P pause</div>
 
   <!-- Crafting panel -->
   <div id="craft-panel" class="hidden">
@@ -71,6 +75,7 @@
         <li><b>Mouse + click</b> — aim, chop trees, fight monsters</li>
         <li><b>E</b> — gather, light fires, fish at the pond</li>
         <li><b>Shift</b> — dash &nbsp;·&nbsp; <b>1 / 2 / 3</b> — eat &nbsp;·&nbsp; <b>C</b> — craft</li>
+        <li><b>Tab / click</b> — switch weapon &nbsp;·&nbsp; <b>Q</b> ember &nbsp;·&nbsp; <b>R</b> power &nbsp;·&nbsp; <b>F</b> iron skin</li>
       </ul>
       <button id="start-btn">Begin — Day 1</button>
       <p class="goal-line">Survive 5 days. Light the Signal Pyre on any night to win.</p>

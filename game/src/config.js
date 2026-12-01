@@ -44,6 +44,30 @@ export const CONFIG = {
   spearDamage: 34,
   axeDamage: 12, // bare hands / uncrafted swing
 
+  // Weapons — four real kits, each with its own damage / range / arc /
+  // cooldown behaviour (fix 5). Bow is ranged (projectile); the rest
+  // are melee arcs. Unarmed keeps attackRange / attackArcRadians /
+  // attackCooldownSec / axeDamage above.
+  weapons: {
+    bow: { damage: 16, range: 420, arc: 0.35, cooldown: 0.55, ranged: true, label: 'Bow' },
+    sword: { damage: 20, range: 82, arc: 1.0, cooldown: 0.25, ranged: false, label: 'Sword' },
+    spear: { damage: 34, range: 112, arc: 0.9, cooldown: 0.45, ranged: false, label: 'Spear' },
+    axe: { damage: 45, range: 96, arc: 1.5, cooldown: 0.7, ranged: false, label: 'Axe' },
+  },
+  weaponOrder: ['bow', 'sword', 'spear', 'axe'],
+  arrowSpeed: 700,
+  arrowLifeSec: 0.6,
+  // Hero skills (fix 5) — cooldowns only, no mana/energy resource.
+  // Dash is the existing Shift dash, formalised here so the skill bar
+  // can show its cooldown. R = Power Strike while playing; R = restart
+  // on the won/lost screen (state-gated, never both at once).
+  skills: {
+    dash: { label: 'Dash', short: 'Dash', key: 'Shift', cd: 1.1 },
+    ember: { label: 'Ember Throw', short: 'Ember', key: 'Q', cd: 8, damage: 14, burnDps: 3, burnSec: 3, speed: 550, life: 0.9 },
+    power: { label: 'Power Strike', short: 'Power', key: 'R', cd: 10, mult: 2, armSec: 8 },
+    iron: { label: 'Iron Skin', short: 'Iron', key: 'F', cd: 20, durSec: 4, reduction: 0.5 },
+  },
+
   // Resources
   treeWoodYield: 3,
   treeHits: 3,
@@ -64,7 +88,10 @@ export const CONFIG = {
   recipes: {
     campfire: { wood: 5, stone: 3 },
     torch: { wood: 2, fiber: 1 },
+    bow: { wood: 3, fiber: 2 },
+    sword: { wood: 2, stone: 3 },
     spear: { wood: 3, stone: 2 },
+    axe: { wood: 4, stone: 2 },
     meal: { berry: 2, meat: 1 },
     pyre: { wood: 10, stone: 5 },
   },
@@ -106,7 +133,7 @@ export const CONFIG = {
     wolf: { health: 60, speed: 132, speedPerDay: 9, lungeRange: 150, telegraphSec: 0.55, lungeSpeed: 330, biteDamage: 9, biteCooldownSec: 1.1, meatDrop: 2, drawScale: 1.9 },
     orc: { health: 140, speed: 85, speedPerDay: 4, lungeRange: 110, telegraphSec: 0.8, lungeSpeed: 180, biteDamage: 18, biteCooldownSec: 1.6, meatDrop: 3, drawScale: 1.9 },
     skeleton: { health: 35, speed: 125, speedPerDay: 4, lungeRange: 130, telegraphSec: 0.35, lungeSpeed: 300, biteDamage: 6, biteCooldownSec: 0.7, meatDrop: 0, drawScale: 1.9 },
-    spider: { health: 80, speed: 100, speedPerDay: 4, lungeRange: 170, telegraphSec: 0.85, lungeSpeed: 300, biteDamage: 12, biteCooldownSec: 1.3, meatDrop: 2, drawScale: 1.9 },
+    spider: { health: 80, speed: 100, speedPerDay: 4, lungeRange: 170, telegraphSec: 0.85, lungeSpeed: 300, biteDamage: 12, biteCooldownSec: 1.3, meatDrop: 2, drawScale: 2.3 },
   },
   // Night spawn mix per day (index = day). Totals match wolvesPerNight.
   nightSpawns: [
@@ -150,19 +177,23 @@ export const CONFIG = {
 };
 
 // Costs shown in the crafting panel, in display order.
-export const RECIPE_ORDER = ['campfire', 'torch', 'spear', 'meal', 'pyre'];
+// Weapons are grouped together (bow / sword / spear / axe).
+export const RECIPE_ORDER = ['campfire', 'torch', 'bow', 'sword', 'spear', 'axe', 'meal', 'pyre'];
 
 export const RECIPE_INFO = {
   campfire: { name: 'Campfire', desc: 'Warmth + light. Wolves keep their distance.', icon: 'fire' },
   torch: { name: 'Torch', desc: 'Carry light with you. Warms you a little.', icon: 'torch' },
-  spear: { name: 'Spear', desc: 'Fight back. Kills a wolf in two hits.', icon: 'spear' },
+  bow: { name: 'Bow', desc: 'Ranged — arrows from afar.', icon: 'bow', weapon: true },
+  sword: { name: 'Sword', desc: 'Fast slashes, short reach.', icon: 'sword', weapon: true },
+  spear: { name: 'Spear', desc: 'Fight back. Kills a wolf in two hits.', icon: 'spear', weapon: true },
+  axe: { name: 'Axe', desc: 'Slow, wide, big damage.', icon: 'axe', weapon: true },
   meal: { name: 'Cooked Meal', desc: 'Needs a lit campfire nearby. Restores 42 hunger.', icon: 'meal' },
   pyre: { name: 'Signal Pyre', desc: 'Light it with a torch on any night to win.', icon: 'pyre' },
 };
 
 // Starting inventory (deliberately empty: everything is earned).
 export function freshInventory() {
-  return { wood: 0, stone: 0, fiber: 0, berry: 0, fish: 0, meat: 0, torch: 0, spear: 0, meal: 0 };
+  return { wood: 0, stone: 0, fiber: 0, berry: 0, fish: 0, meat: 0, torch: 0, bow: 0, sword: 0, spear: 0, axe: 0, meal: 0 };
 }
 
 export const ITEM_INFO = {
@@ -173,6 +204,9 @@ export const ITEM_INFO = {
   fish: { name: 'Fish', color: '#7fb8d8' },
   meat: { name: 'Meat', color: '#d88a7a' },
   torch: { name: 'Torch', color: '#ffb347' },
+  bow: { name: 'Bow', color: '#c9a86a' },
+  sword: { name: 'Sword', color: '#d8d8dc' },
   spear: { name: 'Spear', color: '#d8cdb8' },
+  axe: { name: 'Axe', color: '#b07a3e' },
   meal: { name: 'Meal', color: '#f2c14e' },
 };

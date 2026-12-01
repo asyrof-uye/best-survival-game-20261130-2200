@@ -10,7 +10,11 @@ export function createInput(canvas) {
     eatSlot: 0, // 1/2/3 — edge-triggered
     pauseToggle: false, // P
     muteToggle: false, // M
-    restart: false, // R
+    restart: false, // R — restart on won/lost; Power Strike while playing (state-gated)
+    skillEmber: false, // Q — Ember Throw, edge-triggered
+    skillPower: false, // R — Power Strike while playing, edge-triggered
+    skillIron: false, // F — Iron Skin, edge-triggered
+    weaponCycle: false, // Tab — cycle to the next owned weapon, edge-triggered
     aimX: null, aimY: null, // world coordinates of the mouse
     mouseX: 0, mouseY: 0, // screen coordinates of the mouse
     anyKey: false,
@@ -33,7 +37,10 @@ export function createInput(canvas) {
     if (e.code === 'KeyC') input.craftToggle = true;
     if (e.code === 'KeyP') input.pauseToggle = true;
     if (e.code === 'KeyM') input.muteToggle = true;
-    if (e.code === 'KeyR') input.restart = true;
+    if (e.code === 'KeyR') { input.restart = true; input.skillPower = true; }
+    if (e.code === 'KeyQ') input.skillEmber = true;
+    if (e.code === 'KeyF') input.skillIron = true;
+    if (e.code === 'Tab') { input.weaponCycle = true; e.preventDefault(); }
     if (e.code === 'Digit1') input.eatSlot = 1;
     if (e.code === 'Digit2') input.eatSlot = 2;
     if (e.code === 'Digit3') input.eatSlot = 3;
@@ -71,5 +78,9 @@ export function consumeEdges(input) {
   input.pauseToggle = false;
   input.muteToggle = false;
   input.restart = false;
+  input.skillEmber = false;
+  input.skillPower = false;
+  input.skillIron = false;
+  input.weaponCycle = false;
   input.anyKey = false;
 }
